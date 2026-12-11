@@ -1,32 +1,13 @@
 // 認証 API クライアント。
 // 認証は Cookie 方式：サーバーが HttpOnly のセッション Cookie を発行し、フロントはトークンを持たない。
+import { apiFetch, AuthError } from './client.js'
+
+// 既存の import 先（auth.js）を変えずに使えるよう再 export する
+export { AuthError }
 
 const LOGIN_ENDPOINT = '/api/auth/login'
 const ME_ENDPOINT = '/api/auth/me'
 const LOGOUT_ENDPOINT = '/api/auth/logout'
-
-/**
- * 認証 API の失敗を表すエラー。
- * kind:
- *   - 'invalid_credentials' … ログイン時の 401（メールアドレスまたはパスワードの誤り）
- *   - 'network'             … 通信自体に失敗した
- *   - 'server'              … 上記以外の失敗（4xx/5xx、不正なレスポンス）
- */
-export class AuthError extends Error {
-  constructor(kind, message, options) {
-    super(message, options)
-    this.name = 'AuthError'
-    this.kind = kind
-  }
-}
-
-async function request(url, options) {
-  try {
-    return await fetch(url, { credentials: 'include', ...options })
-  } catch (error) {
-    throw new AuthError('network', 'Network request failed', { cause: error })
-  }
-}
 
 async function readUser(response) {
   let data
@@ -47,10 +28,12 @@ async function readUser(response) {
  * @throws {AuthError}
  */
 export async function login({ email, password, remember }) {
-  const response = await request(LOGIN_ENDPOINT, {
+  const response = await apiFetch(LOGIN_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password, remember }),
+    // ここでの 401 はパスワード誤りで、セッション切れではない
+    notifyUnauthorized: false,
   })
 
   if (response.status === 401) {
@@ -64,11 +47,12 @@ export async function login({ email, password, remember }) {
 
 /**
  * セッション Cookie から現在のユーザーを取得する。
+ * 401 はセッション切れとしても通知される（ログイン中でなければ AuthProvider が無視する）。
  * @returns {Promise<{ id: number | string, email: string } | null>} 未ログインなら null
  * @throws {AuthError}
  */
 export async function fetchCurrentUser() {
-  const response = await request(ME_ENDPOINT, { method: 'GET' })
+  const response = await apiFetch(ME_ENDPOINT, { method: 'GET' })
 
   if (response.status === 401) {
     return null
@@ -81,11 +65,18 @@ export async function fetchCurrentUser() {
 
 /**
  * セッションを破棄する（サーバーが Cookie を削除する）。
+ * 401（既にセッションが無い）はログアウト済みとみなして成功扱いにする。
  * @throws {AuthError}
  */
 export async function logout() {
-  const response = await request(LOGOUT_ENDPOINT, { method: 'POST' })
+  const response = await apiFetch(LOGOUT_ENDPOINT, {
+    method: 'POST',
+    notifyUnauthorized: false,
+  })
 
+  if (response.status === 401) {
+    return
+  }
   if (!response.ok) {
     throw new AuthError('server', `Unexpected status ${response.status}`)
   }

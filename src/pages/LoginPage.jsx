@@ -37,7 +37,7 @@ function toServerErrorMessage(error) {
 
 // GuestOnly ルートの下で使う。ログインに成功すると認証状態が変わり、GuestOnly が画面遷移させる。
 function LoginPage() {
-  const { login } = useAuth()
+  const { login, expired } = useAuth()
   const [values, setValues] = useState({ email: '', password: '', remember: false })
   const [errors, setErrors] = useState({})
   const [showPassword, setShowPassword] = useState(false)
@@ -86,6 +86,12 @@ function LoginPage() {
       <form className="login__card" onSubmit={handleSubmit} noValidate aria-busy={submitting}>
         <h1 className="login__title">ログイン</h1>
         <p className="login__lead">アカウント情報を入力してください</p>
+
+        {expired && (
+          <p className="login__notice" role="status">
+            セッションの有効期限が切れました。もう一度ログインしてください
+          </p>
+        )}
 
         <div className="login__field">
           <label htmlFor="login-email" className="login__label">

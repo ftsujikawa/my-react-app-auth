@@ -4,6 +4,7 @@ import { createContext, useContext } from 'react'
  * ログイン状態の Context。値は AuthProvider が提供する:
  *   status: 'loading' | 'authenticated' | 'unauthenticated'
  *   user:   ログイン中のユーザー（それ以外は null）
+ *   expired: セッション切れで未ログインになったら true（再ログイン・ログアウトで false に戻る）
  *   login(credentials):  ログインして状態を更新する。失敗時は AuthError を投げる
  *   logout():            ログアウトして状態を更新する。失敗時は状態を変えず AuthError を投げる
  *

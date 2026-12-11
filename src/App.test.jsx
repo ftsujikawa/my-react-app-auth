@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import { fetchCurrentUser, login, logout } from './api/auth.js'
@@ -131,6 +131,36 @@ describe('App', () => {
       expect(await screen.findByRole('heading', LOGIN_HEADING)).toBeInTheDocument()
       expect(getNav().getByRole('link', { name: 'ログイン' })).toBeInTheDocument()
       expect(getNav().queryByRole('button', { name: 'ログアウト' })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('セッション切れ', () => {
+    afterEach(() => {
+      delete document.visibilityState
+    })
+
+    it('タブ復帰時にセッション切れが分かると /login に移動して案内を出し、再ログインで元のページに戻る', async () => {
+      fetchCurrentUser.mockResolvedValueOnce(USER).mockResolvedValueOnce(null)
+      login.mockResolvedValue(USER)
+      const { user } = renderAt('/window-size?tab=1', { currentUser: USER })
+      await screen.findByText(WINDOW_SIZE_TEXT)
+
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+
+      expect(await screen.findByRole('heading', LOGIN_HEADING)).toBeInTheDocument()
+      expect(screen.getByText('現在の URL: /login')).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'セッションの有効期限が切れました。もう一度ログインしてください',
+      )
+      expect(getNav().getByRole('link', { name: 'ログイン' })).toBeInTheDocument()
+
+      await submitLogin(user)
+
+      expect(await screen.findByText(WINDOW_SIZE_TEXT)).toBeInTheDocument()
+      expect(screen.getByText('現在の URL: /window-size?tab=1')).toBeInTheDocument()
     })
   })
 

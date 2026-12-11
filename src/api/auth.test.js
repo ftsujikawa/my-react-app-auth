@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { AuthError, fetchCurrentUser, login, logout } from './auth.js'
+import { setUnauthorizedHandler } from './client.js'
 
 const credentials = { email: 'user@example.com', password: 'password123', remember: true }
 const user = { id: 1, email: 'user@example.com' }
@@ -146,6 +147,12 @@ describe('logout', () => {
     expect(options).toMatchObject({ method: 'POST', credentials: 'include' })
   })
 
+  it('401（既にセッションが無い）はログアウト済みとして成功扱いにする', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(401, {}))
+
+    await expect(logout()).resolves.toBeUndefined()
+  })
+
   it('500 なら kind=server の AuthError を投げる', async () => {
     fetchMock.mockResolvedValue(jsonResponse(500, {}))
 
@@ -161,5 +168,43 @@ describe('logout', () => {
     const error = await captureError(logout())
 
     expect(error.kind).toBe('network')
+  })
+})
+
+describe('セッション切れの通知（401）', () => {
+  let handler
+  let unregister
+
+  beforeEach(() => {
+    handler = vi.fn()
+    unregister = setUnauthorizedHandler(handler)
+  })
+
+  afterEach(() => {
+    unregister()
+  })
+
+  it('fetchCurrentUser の 401 は通知する', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(401, {}))
+
+    await fetchCurrentUser()
+
+    expect(handler).toHaveBeenCalledTimes(1)
+  })
+
+  it('login の 401 はパスワード誤りなので通知しない', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(401, {}))
+
+    await captureError(login(credentials))
+
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('logout の 401 は通知しない', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(401, {}))
+
+    await logout()
+
+    expect(handler).not.toHaveBeenCalled()
   })
 })

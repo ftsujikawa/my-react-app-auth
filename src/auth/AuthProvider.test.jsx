@@ -1,8 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useState } from 'react'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AuthError, fetchCurrentUser, login, logout } from '../api/auth.js'
+import { apiFetch } from '../api/client.js'
 import { useAuth } from './AuthContext.js'
 import AuthProvider from './AuthProvider.jsx'
 
@@ -21,6 +22,7 @@ function Consumer() {
     <div>
       <p>状態: {auth.status}</p>
       <p>ユーザー: {auth.user?.email ?? 'なし'}</p>
+      <p>期限切れ: {String(auth.expired)}</p>
       <button type="button" onClick={() => auth.login(CREDENTIALS).catch((e) => setError(e.kind))}>
         login
       </button>
@@ -34,12 +36,29 @@ function Consumer() {
 
 function setup() {
   const user = userEvent.setup()
-  render(
+  const { unmount } = render(
     <AuthProvider>
       <Consumer />
     </AuthProvider>,
   )
-  return { user }
+  return { user, unmount }
+}
+
+// 認証が必要な何らかの API が 401 を返した状況を、本物の apiFetch で再現する
+async function receive401() {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }))
+  await act(async () => {
+    await apiFetch('/api/something')
+  })
+  vi.unstubAllGlobals()
+}
+
+// タブの表示状態を変えて visibilitychange を発火する
+async function changeVisibility(state) {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
 }
 
 function deferred() {
@@ -153,6 +172,167 @@ describe('AuthProvider', () => {
 
       expect(await screen.findByText('エラー: server')).toBeInTheDocument()
       expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+    })
+  })
+
+  describe('セッション切れ（API の 401）', () => {
+    it('ログイン中に 401 を受け取ると、未ログイン（期限切れ）になる', async () => {
+      fetchCurrentUser.mockResolvedValue(USER)
+      setup()
+      await screen.findByText('状態: authenticated')
+      expect(screen.getByText('期限切れ: false')).toBeInTheDocument()
+
+      await receive401()
+
+      expect(screen.getByText('状態: unauthenticated')).toBeInTheDocument()
+      expect(screen.getByText('ユーザー: なし')).toBeInTheDocument()
+      expect(screen.getByText('期限切れ: true')).toBeInTheDocument()
+    })
+
+    it('未ログインのときに 401 を受け取っても期限切れにはしない', async () => {
+      fetchCurrentUser.mockResolvedValue(null)
+      setup()
+      await screen.findByText('状態: unauthenticated')
+
+      await receive401()
+
+      expect(screen.getByText('期限切れ: false')).toBeInTheDocument()
+    })
+
+    it('判定中に 401 を受け取っても無視し、/me の結果どおりになる', async () => {
+      const me = deferred()
+      fetchCurrentUser.mockReturnValue(me.promise)
+      setup()
+
+      await receive401()
+      await act(async () => {
+        me.resolve(USER)
+      })
+
+      expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+      expect(screen.getByText('期限切れ: false')).toBeInTheDocument()
+    })
+
+    it('期限切れの後に再ログインすると expired は false に戻る', async () => {
+      fetchCurrentUser.mockResolvedValue(USER)
+      login.mockResolvedValue(USER)
+      const { user } = setup()
+      await screen.findByText('状態: authenticated')
+      await receive401()
+
+      await user.click(screen.getByRole('button', { name: 'login' }))
+
+      expect(await screen.findByText('状態: authenticated')).toBeInTheDocument()
+      expect(screen.getByText('期限切れ: false')).toBeInTheDocument()
+    })
+  })
+
+  describe('セッション切れ（タブ復帰時の再確認）', () => {
+    afterEach(() => {
+      // document 自身に定義したプロパティを消し、jsdom 本来の値に戻す
+      delete document.visibilityState
+    })
+
+    it('ログイン中にタブが再表示されると /me を呼び、null なら期限切れになる', async () => {
+      fetchCurrentUser.mockResolvedValueOnce(USER).mockResolvedValueOnce(null)
+      setup()
+      await screen.findByText('状態: authenticated')
+
+      await changeVisibility('visible')
+
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(2)
+      expect(screen.getByText('状態: unauthenticated')).toBeInTheDocument()
+      expect(screen.getByText('期限切れ: true')).toBeInTheDocument()
+    })
+
+    it('/me がユーザーを返せばログイン中のまま', async () => {
+      fetchCurrentUser.mockResolvedValue(USER)
+      setup()
+      await screen.findByText('状態: authenticated')
+
+      await changeVisibility('visible')
+
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(2)
+      expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+    })
+
+    it('/me が通信エラーならセッション切れと断定せず、ログイン中のまま', async () => {
+      fetchCurrentUser
+        .mockResolvedValueOnce(USER)
+        .mockRejectedValueOnce(new AuthError('network', 'x'))
+      setup()
+      await screen.findByText('状態: authenticated')
+
+      await changeVisibility('visible')
+
+      expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+      expect(screen.getByText('期限切れ: false')).toBeInTheDocument()
+    })
+
+    it('タブが非表示になったときは /me を呼ばない', async () => {
+      fetchCurrentUser.mockResolvedValue(USER)
+      setup()
+      await screen.findByText('状態: authenticated')
+
+      await changeVisibility('hidden')
+
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(1)
+    })
+
+    it('未ログインのときはタブが再表示されても /me を呼ばない', async () => {
+      fetchCurrentUser.mockResolvedValue(null)
+      setup()
+      await screen.findByText('状態: unauthenticated')
+
+      await changeVisibility('visible')
+
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(1)
+    })
+
+    it('ログアウト後はタブが再表示されても /me を呼ばない（リスナーを解除している）', async () => {
+      fetchCurrentUser.mockResolvedValue(USER)
+      logout.mockResolvedValue(undefined)
+      const { user } = setup()
+      await screen.findByText('状態: authenticated')
+      await user.click(screen.getByRole('button', { name: 'logout' }))
+      await screen.findByText('状態: unauthenticated')
+
+      await changeVisibility('visible')
+
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(1)
+    })
+
+    it('アンマウント後はタブが再表示されても /me を呼ばない', async () => {
+      fetchCurrentUser.mockResolvedValue(USER)
+      const { unmount } = setup()
+      await screen.findByText('状態: authenticated')
+      unmount()
+
+      await changeVisibility('visible')
+
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(1)
+    })
+
+    it('再確認中にログアウト→再ログインした場合、古い再確認の結果で新しいセッションを期限切れにしない', async () => {
+      const recheck = deferred()
+      fetchCurrentUser.mockResolvedValueOnce(USER).mockReturnValueOnce(recheck.promise)
+      logout.mockResolvedValue(undefined)
+      login.mockResolvedValue(USER)
+      const { user } = setup()
+      await screen.findByText('状態: authenticated')
+
+      await changeVisibility('visible')
+      await user.click(screen.getByRole('button', { name: 'logout' }))
+      await screen.findByText('状態: unauthenticated')
+      await user.click(screen.getByRole('button', { name: 'login' }))
+      await screen.findByText('状態: authenticated')
+      // 古いセッションに対する再確認の結果（401 → null）が遅れて届く
+      await act(async () => {
+        recheck.resolve(null)
+      })
+
+      expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+      expect(screen.getByText('期限切れ: false')).toBeInTheDocument()
     })
   })
 

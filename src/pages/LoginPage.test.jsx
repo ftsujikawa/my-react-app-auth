@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { AuthError, fetchCurrentUser, login } from '../api/auth.js'
+import { AuthContext } from '../auth/AuthContext.js'
 import AuthProvider from '../auth/AuthProvider.jsx'
 import GuestOnly from '../auth/GuestOnly.jsx'
 import LoginPage from './LoginPage.jsx'
@@ -73,10 +74,28 @@ describe('LoginPage', () => {
       expect(submit).toBeEnabled()
     })
 
-    it('初期状態ではエラーが出ていない', async () => {
+    it('初期状態ではエラーもセッション切れの案内も出ていない', async () => {
       await setup()
 
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
+
+    it('セッション切れで来た場合は案内を表示する', () => {
+      // 表示の出し分けだけを確認するため、Context の値を直接渡す
+      render(
+        <AuthContext
+          value={{ status: 'unauthenticated', user: null, expired: true, login: vi.fn(), logout: vi.fn() }}
+        >
+          <MemoryRouter>
+            <LoginPage />
+          </MemoryRouter>
+        </AuthContext>,
+      )
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'セッションの有効期限が切れました。もう一度ログインしてください',
+      )
     })
   })
 

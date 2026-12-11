@@ -36,11 +36,13 @@ src/
   index.css           # グローバルスタイル（色・フォント・ボタン等。レイアウトは持たない）
   setupTests.js       # Vitest のセットアップ（jest-dom matcher と cleanup）
   api/
-    auth.js           # 認証 API クライアント（login() / fetchCurrentUser() / logout()、AuthError）
+    client.js         # API 共通処理 apiFetch()（Cookie 付与・通信エラー変換・401 通知）と AuthError
+    client.test.js
+    auth.js           # 認証 API（login() / fetchCurrentUser() / logout()）。AuthError を再 export
     auth.test.js
   auth/
     AuthContext.js    # Context と useAuth()（.jsx から分離：react-refresh のルールのため）
-    AuthProvider.jsx  # ログイン状態の管理。起動時に /me で復元、login() / logout() を提供
+    AuthProvider.jsx  # ログイン状態の管理。起動時に /me で復元、login() / logout()、セッション切れ検知
     AuthProvider.test.jsx
     RequireAuth.jsx   # ログイン必須ルート（未ログインなら /login へ、from 付き）
     GuestOnly.jsx     # 未ログイン専用ルート（ログイン中なら from か /window-size へ）
@@ -63,7 +65,7 @@ dev/
 public/               # そのまま配信される静的ファイル
 ```
 
-画面単位のコンポーネントは `src/pages/`、複数画面で使う部品（レイアウト、ヘッダー等）は `src/components/`、API 呼び出しは `src/api/`、認証状態とルートガードは `src/auth/` に置き、CSS とテストを同じディレクトリに並べる。コンポーネントから `fetch` を直接呼ばない。
+画面単位のコンポーネントは `src/pages/`、複数画面で使う部品（レイアウト、ヘッダー等）は `src/components/`、API 呼び出しは `src/api/`、認証状態とルートガードは `src/auth/` に置き、CSS とテストを同じディレクトリに並べる。コンポーネントから `fetch` を直接呼ばない。**`src/api/` の関数も `fetch` ではなく `apiFetch()` を使う**（401 がセッション切れとして通知されるようにするため）。
 
 ## API
 
@@ -77,21 +79,33 @@ public/               # そのまま配信される静的ファイル
 | `GET /api/auth/me` | （Cookie） | `200 { user }` | 未ログインは `401` |
 | `POST /api/auth/logout` | （Cookie） | `204`、Cookie を削除（`Max-Age=0`） | — |
 
-API 関数（`src/api/auth.js`）は失敗時に `AuthError` を投げ、`kind` が `invalid_credentials`（login の 401）/ `network`（通信失敗）/ `server`（その他）のどれかになる。`fetchCurrentUser()` は 401 を `null`（未ログイン）として返す。画面に出す文言への変換は画面側で行う。
+- 認証が必要な API は、セッションが無い・期限切れなら `401` を返す前提。
+- API 関数は失敗時に `AuthError` を投げ、`kind` が `invalid_credentials`（login の 401）/ `network`（通信失敗）/ `server`（その他）のどれかになる。画面に出す文言への変換は画面側で行う。
+- `fetchCurrentUser()` は 401 を `null`（未ログイン）として返す。`logout()` は 401 を「既にセッションが無い」として成功扱いにする。
+- `apiFetch()` は 401 を受け取ると `setUnauthorizedHandler()` で登録された関数を呼ぶ。401 がセッション切れを意味しない API（login のパスワード誤り、logout）は `notifyUnauthorized: false` を渡す。
 
 **開発中の API の切り替え**
-- 既定：`npm run dev` で [dev/mockApi.js](dev/mockApi.js) のモックが応答する。テスト用アカウントは `user@example.com` / `password123`。login は 500ms、me は 300ms 遅延させている。モックは `session=mock-session-token` の Cookie の有無だけでログイン状態を判定する。
+- 既定：`npm run dev` で [dev/mockApi.js](dev/mockApi.js) のモックが応答する。テスト用アカウントは `user@example.com` / `password123`。login は 500ms、me は 300ms 遅延させている。
+- モックのセッションは Cookie `session=mock-session.<有効期限ミリ秒>` で表し、既定 30 分で切れる。`MOCK_SESSION_TTL_SECONDS=30 npm run dev`（または `.env.local`）で短くでき、セッション切れの動作確認に使える。
 - 本物の API：`.env.local` に `API_PROXY_TARGET=http://localhost:8080` のように書くと、モックの代わりに `/api` をそこへ転送する。`VITE_` 接頭辞を付けないのはクライアントに公開しないため。
 - `npm run preview` にはモックも転送もないので `/api` は 404 になる。
 - 本番では同一オリジンの `/api` に API がある前提。
 
 ## ログイン状態
 
-- [src/auth/AuthProvider.jsx](src/auth/AuthProvider.jsx) が状態を持ち、コンポーネントは `useAuth()` で `{ status, user, login, logout }` を受け取る。`status` は `'loading' | 'authenticated' | 'unauthenticated'`。
+- [src/auth/AuthProvider.jsx](src/auth/AuthProvider.jsx) が状態を持ち、コンポーネントは `useAuth()` で `{ status, user, expired, login, logout }` を受け取る。`status` は `'loading' | 'authenticated' | 'unauthenticated'`。`expired` はセッション切れで未ログインになったとき `true`（再ログイン・ログアウトで `false`）。
 - 起動時に `/api/auth/me` を呼んで状態を復元する（リロードしてもログインが保たれる）。`/me` が通信エラー等で失敗したら未ログインとして扱う。
 - `/me` の応答より先に `login()` / `logout()` が完了した場合は、そちらの結果を優先する（`loading` のときだけ `/me` の結果を反映）。
 - **ログイン状態を変える API は、`src/api/` を直接呼ばず `useAuth()` の `login()` / `logout()` を使う**（Context の状態が更新されないため）。
 - `logout()` が失敗したらサーバー側のセッションが残っているので、状態は `authenticated` のままにしてエラーを投げる。
+
+### セッション切れの検知
+
+- **API の 401**：`apiFetch()` が 401 を通知すると、ログイン中なら `unauthenticated` + `expired: true` にする。未ログイン・判定中の 401 は無視する。
+- **タブ復帰時の再確認**：ログイン中に `visibilitychange` でタブが表示状態に戻ったら `/me` を呼び、`null` なら期限切れにする。通信エラーでは状態を変えない。リスナーはログイン中だけ登録する。
+- 再確認中にログアウト→再ログインした場合など、古い再確認の結果は無視する（effect のクリーンアップで `ignore` を立てる）。
+- 期限切れになると `RequireAuth` が `/login` へ送り（`from` 付き）、`LoginPage` が「セッションの有効期限が切れました。もう一度ログインしてください」を `role="status"` で表示する。再ログインすると元のページに戻る。
+- 定期的なポーリングはしていない（通信量とのバランス）。
 
 ## ルーティング
 
@@ -133,6 +147,10 @@ API 関数（`src/api/auth.js`）は失敗時に `AuthError` を投げ、`kind` 
   - 状態遷移も含めて確かめたいとき（画面・ルーティング）は、本物の `AuthProvider` で包み、`vi.mock` で `fetchCurrentUser` / `login` / `logout` を差し替える。起動時の判定が終わるまで画面が出ないので `findBy*` で待つ。
   - 表示の出し分けだけを確かめたいとき（`Header` など）は、`<AuthContext value={...}>` で値を直接渡す。
 - Promise の解決で起きる state 更新を「起きないこと」で検証するときは、解決を `act(async () => ...)` で包んでから検証する（包まないと更新前の画面を見て誤って成功する）。
+- セッション切れのテスト：
+  - API の 401 は、`fetch` を 401 を返すスタブにして本物の `apiFetch()` を `act` 内で呼んで再現する。
+  - タブ復帰は `Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })` の後に `visibilitychange` を `act` 内で発火し、`afterEach` で `delete document.visibilityState` して戻す。
+- アンマウント後の state 更新は React が警告もエラーも出さないので、「解除漏れ」は副作用（API が呼ばれた回数など）で検証する。
 - Vitest の globals は無効。`describe` / `it` / `expect` / `vi` は `vitest` から明示的に import する（ESLint の globals 設定を変えないため）。
 - 要素はロールやラベルで取得する（`getByRole`, `getByLabelText`）。`data-testid` やクラス名には頼らない。
 - ユーザー操作は `@testing-library/user-event` の `userEvent.setup()` を使う。
@@ -142,7 +160,7 @@ API 関数（`src/api/auth.js`）は失敗時に `AuthError` を投げ、`kind` 
 ## 現状と未対応事項
 
 - 認証 API は**仮仕様**。バックエンドが用意できたら仕様を突き合わせる。
-- ログイン中のセッション切れは検知しない（`/me` 以外の API で 401 が返ったら自動ログアウトする等）。認証が必要な API を追加するときに対応する。
+- タブを開いたまま操作しない間のセッション切れは、次にタブへ戻るか API を呼ぶまで検知しない（ポーリングなし）。
 - `/me` の失敗（通信エラー等）は未ログイン扱いで、専用のエラー表示はない。
 - 「パスワードをお忘れですか？」のリンク先は未実装（`href="#"`）。
 

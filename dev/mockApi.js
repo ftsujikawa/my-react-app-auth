@@ -5,7 +5,9 @@ export const MOCK_USER = { id: 1, email: 'user@example.com' }
 export const MOCK_PASSWORD = 'password123'
 
 const SESSION_COOKIE_NAME = 'session'
-const SESSION_TOKEN = 'mock-session-token'
+// Cookie の値は `mock-session.<有効期限のミリ秒>`。サーバー側の有効期限を模擬する
+const SESSION_TOKEN_PREFIX = 'mock-session.'
+const DEFAULT_SESSION_TTL_SECONDS = 30 * 60
 const REMEMBER_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
 
 // 送信中・読み込み中の表示を確認できるよう、少し遅らせて応答する
@@ -44,12 +46,24 @@ function sendMethodNotAllowed(res, allow) {
   sendJson(res, 405, { message: 'Method Not Allowed' }, { Allow: allow })
 }
 
-function hasValidSession(req) {
-  const cookies = (req.headers.cookie ?? '').split(';').map((part) => part.trim())
-  return cookies.includes(`${SESSION_COOKIE_NAME}=${SESSION_TOKEN}`)
+function createSessionToken(ttlSeconds) {
+  return `${SESSION_TOKEN_PREFIX}${Date.now() + ttlSeconds * 1000}`
 }
 
-async function handleLogin(req, res) {
+function hasValidSession(req) {
+  const session = (req.headers.cookie ?? '')
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${SESSION_COOKIE_NAME}=`))
+  const token = session?.slice(SESSION_COOKIE_NAME.length + 1) ?? ''
+  if (!token.startsWith(SESSION_TOKEN_PREFIX)) {
+    return false
+  }
+  const expiresAt = Number(token.slice(SESSION_TOKEN_PREFIX.length))
+  return Number.isFinite(expiresAt) && expiresAt > Date.now()
+}
+
+async function handleLogin(req, res, { sessionTtlSeconds }) {
   if (req.method !== 'POST') {
     sendMethodNotAllowed(res, 'POST')
     return
@@ -77,7 +91,7 @@ async function handleLogin(req, res) {
     200,
     { user: MOCK_USER },
     {
-      'Set-Cookie': `${SESSION_COOKIE_NAME}=${SESSION_TOKEN}; Path=/; HttpOnly; SameSite=Lax${maxAge}`,
+      'Set-Cookie': `${SESSION_COOKIE_NAME}=${createSessionToken(sessionTtlSeconds)}; Path=/; HttpOnly; SameSite=Lax${maxAge}`,
     },
   )
 }
@@ -117,15 +131,20 @@ const routes = {
   '/api/auth/logout': handleLogout,
 }
 
-/** Vite プラグイン：開発サーバーに認証 API のモックを生やす */
-export function mockApi() {
+/**
+ * Vite プラグイン：開発サーバーに認証 API のモックを生やす
+ * @param {{ sessionTtlSeconds?: number }} [options]
+ *   sessionTtlSeconds: セッションの有効期限（秒）。既定 30 分。セッション切れの確認用に短くできる
+ */
+export function mockApi({ sessionTtlSeconds = DEFAULT_SESSION_TTL_SECONDS } = {}) {
+  const context = { sessionTtlSeconds }
   return {
     name: 'mock-api',
     apply: 'serve',
     configureServer(server) {
       for (const [path, handler] of Object.entries(routes)) {
         server.middlewares.use(path, (req, res, next) => {
-          Promise.resolve(handler(req, res)).catch(next)
+          Promise.resolve(handler(req, res, context)).catch(next)
         })
       }
     },
