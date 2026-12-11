@@ -33,8 +33,14 @@ src/
   App.jsx             # ルート定義（<Routes>）。Router 本体は持たない
   App.test.jsx        # ルーティングのテスト（MemoryRouter を使用）
   App.css             # 未使用（テンプレート由来）
-  index.css           # グローバルスタイル（body は display:flex で中央寄せ）
+  index.css           # グローバルスタイル（色・フォント・ボタン等。レイアウトは持たない）
   setupTests.js       # Vitest のセットアップ（jest-dom matcher と cleanup）
+  components/
+    Layout.jsx        # 全ページ共通の枠（Header + <Outlet>）。ヘッダー下の領域で中央寄せ
+    Layout.css
+    Header.jsx        # ヘッダーのナビゲーション（NavLink）
+    Header.css
+    Header.test.jsx
   pages/
     LoginPage.jsx     # ログイン画面（UI とクライアント側バリデーションのみ）
     LoginPage.css     # ログイン画面専用スタイル
@@ -45,7 +51,7 @@ src/
 public/               # そのまま配信される静的ファイル
 ```
 
-画面単位のコンポーネントは `src/pages/` に置き、CSS とテストを同じディレクトリに並べる。
+画面単位のコンポーネントは `src/pages/`、複数画面で使う部品（レイアウト、ヘッダー等）は `src/components/` に置き、CSS とテストを同じディレクトリに並べる。
 
 ## ルーティング
 
@@ -56,7 +62,10 @@ public/               # そのまま配信される静的ファイル
 | `/window-size` | `WindowSizePage` |
 | `*` | `NotFoundPage` |
 
-- 画面を追加したら [src/App.jsx](src/App.jsx) にルートを足し、[src/App.test.jsx](src/App.test.jsx) にテストを追加する。
+- 上記はすべてレイアウトルート（`<Route element={<Layout />}>`）の子で、どのページにもヘッダーが出る。
+- 画面を追加したら [src/App.jsx](src/App.jsx) にルートを足し、[src/App.test.jsx](src/App.test.jsx) にテストを追加する。ヘッダーに載せる場合は [src/components/Header.jsx](src/components/Header.jsx) にも `<NavLink>` を足す。
+- 各ページは自分で `<main>` を持つ。`Layout` 側では `<main>` を使わない（二重にしないため）。
+- ナビの現在地表示は `NavLink` が付ける `aria-current="page"` を CSS セレクタで使う。
 - `react-router-dom` ではなく `react-router` から import する（v7 では統合済み）。
 - 画面内のリンクは `<a href>` ではなく `<Link to>` を使う。
 - 本番配信時は、未知のパスにも `index.html` を返すようサーバーを設定する必要がある（dev / preview は対応済み）。
@@ -85,7 +94,7 @@ public/               # そのまま配信される静的ファイル
 ## 現状と未対応事項
 
 - ログイン画面は **API 未連携**。`LoginPage.jsx` の `handleSubmit` 内の TODO に API 呼び出しを実装する予定。
-- 画面間のナビゲーション（ヘッダー等）、ログイン必須ルートの保護は未実装。
+- ログイン必須ルートの保護、ログイン状態に応じたヘッダー表示の出し分けは未実装。
 
 ## 作業の進め方
 

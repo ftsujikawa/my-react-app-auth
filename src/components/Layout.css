@@ -1,0 +1,13 @@
+.layout {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* 以前 body が担っていた中央寄せを、ヘッダー下の領域で行う */
+.layout__content {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

@@ -1,0 +1,63 @@
+.header {
+  --header-border: #d0d7de;
+  --header-text-muted: #57606a;
+  --header-accent: #646cff;
+
+  border-bottom: 1px solid var(--header-border);
+}
+
+.header__nav {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 12px 16px;
+}
+
+.header__brand {
+  color: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.header__brand:hover {
+  color: inherit;
+}
+
+.header__links {
+  display: flex;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.header__link {
+  display: inline-block;
+  padding: 4px 0;
+  border-bottom: 2px solid transparent;
+  color: var(--header-text-muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.header__link:hover {
+  color: var(--header-accent);
+}
+
+/* NavLink は現在のページのリンクに aria-current="page" を付ける */
+.header__link[aria-current='page'] {
+  border-bottom-color: var(--header-accent);
+  color: inherit;
+}
+
+@media (prefers-color-scheme: dark) {
+  .header {
+    --header-border: #3d444d;
+    --header-text-muted: #9198a1;
+  }
+}

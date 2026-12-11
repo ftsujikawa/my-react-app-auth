@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router'
+import Layout from './components/Layout.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import WindowSizePage from './pages/WindowSizePage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
@@ -7,10 +8,12 @@ import NotFoundPage from './pages/NotFoundPage.jsx'
 function App() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/login" replace />} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/window-size" element={<WindowSizePage />} />
-      <Route path="*" element={<NotFoundPage />} />
+      <Route element={<Layout />}>
+        <Route path="/" element={<Navigate to="/login" replace />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/window-size" element={<WindowSizePage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
     </Routes>
   )
 }

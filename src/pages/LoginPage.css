@@ -21,7 +21,7 @@
 }
 
 .login__card {
-  /* body が flex のため #root は内容幅に縮む。画面幅基準で幅を決める */
+  /* 親（.layout__content）が flex で中央寄せするため内容幅に縮む。画面幅基準で幅を決める */
   width: min(400px, calc(100vw - 32px));
   padding: 32px 24px;
   border: 1px solid var(--login-border);
