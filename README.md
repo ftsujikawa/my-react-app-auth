@@ -21,7 +21,7 @@ React 19 + Vite で作った、ログインまわりの画面とクライアン�
 - Vite 7
 - React Router 7
 - Vitest 5 + Testing Library + jsdom
-- ESLint 9
+- ESLint 10
 
 JavaScript（JSX）のみで、TypeScript は使っていません。
 

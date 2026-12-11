@@ -8,7 +8,7 @@ Vite + React の学習用アプリ。JavaScript（JSX）のみで、TypeScript �
 - Vite 7 + `@vitejs/plugin-react`
 - **React Compiler 有効**（`babel-plugin-react-compiler`、[vite.config.js](vite.config.js)）
 - React Router 7（`react-router` パッケージ、宣言的モード：`<BrowserRouter>` + `<Routes>`）
-- ESLint 9（flat config、[eslint.config.js](eslint.config.js)）
+- ESLint 10 + `@eslint/js` 10（flat config、[eslint.config.js](eslint.config.js)）
 - テスト：Vitest 5 + jsdom + Testing Library（react / jest-dom / user-event）
 
 ## コマンド
