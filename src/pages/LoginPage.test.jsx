@@ -1,11 +1,29 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { AuthError, login } from '../api/auth.js'
 import LoginPage from './LoginPage.jsx'
+
+// API 呼び出し（fetch）は auth.test.js で検証する。ここでは login() だけ差し替える。
+vi.mock('../api/auth.js', async (importOriginal) => {
+  const actual = await importOriginal()
+  return { ...actual, login: vi.fn() }
+})
+
+const VALID_EMAIL = 'user@example.com'
+const VALID_PASSWORD = 'password123'
 
 function setup() {
   const user = userEvent.setup()
-  render(<LoginPage />)
+  render(
+    <MemoryRouter initialEntries={['/login']}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/window-size" element={<p>ログイン後の画面</p>} />
+      </Routes>
+    </MemoryRouter>,
+  )
   return {
     user,
     email: screen.getByLabelText('メールアドレス'),
@@ -14,7 +32,26 @@ function setup() {
   }
 }
 
+async function fillValid(user, email, password) {
+  await user.type(email, VALID_EMAIL)
+  await user.type(password, VALID_PASSWORD)
+}
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 describe('LoginPage', () => {
+  beforeEach(() => {
+    vi.mocked(login).mockReset()
+  })
+
   describe('表示', () => {
     it('見出しと入力項目、ボタン、リンクが表示される', () => {
       const { email, password, submit } = setup()
@@ -24,19 +61,18 @@ describe('LoginPage', () => {
       expect(password).toHaveAttribute('type', 'password')
       expect(screen.getByRole('checkbox', { name: 'ログイン状態を保持する' })).not.toBeChecked()
       expect(screen.getByRole('link', { name: 'パスワードをお忘れですか？' })).toBeInTheDocument()
-      expect(submit).toBeInTheDocument()
+      expect(submit).toBeEnabled()
     })
 
-    it('初期状態ではエラーも完了メッセージも出ていない', () => {
+    it('初期状態ではエラーが出ていない', () => {
       setup()
 
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      expect(screen.queryByRole('status')).not.toBeInTheDocument()
     })
   })
 
   describe('バリデーション', () => {
-    it('未入力で送信すると両方の必須エラーが出る', async () => {
+    it('未入力で送信すると両方の必須エラーが出て、API は呼ばれない', async () => {
       const { user, email, password, submit } = setup()
 
       await user.click(submit)
@@ -46,7 +82,7 @@ describe('LoginPage', () => {
       expect(email).toHaveAttribute('aria-invalid', 'true')
       expect(password).toHaveAttribute('aria-invalid', 'true')
       expect(email).toHaveAccessibleDescription('メールアドレスを入力してください')
-      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(login).not.toHaveBeenCalled()
     })
 
     it('空白だけのメールアドレスは未入力として扱う', async () => {
@@ -70,18 +106,20 @@ describe('LoginPage', () => {
       },
     )
 
-    it('パスワードが7文字だとエラー、8文字だと通る', async () => {
+    it('パスワードが7文字だとエラーで API は呼ばれず、8文字だと API が呼ばれる', async () => {
+      login.mockReturnValue(new Promise(() => {}))
       const { user, email, password, submit } = setup()
-      await user.type(email, 'user@example.com')
+      await user.type(email, VALID_EMAIL)
 
       await user.type(password, '1234567')
       await user.click(submit)
       expect(screen.getByText('パスワードは8文字以上で入力してください')).toBeInTheDocument()
+      expect(login).not.toHaveBeenCalled()
 
       await user.type(password, '8')
       await user.click(submit)
       expect(screen.queryByText('パスワードは8文字以上で入力してください')).not.toBeInTheDocument()
-      expect(screen.getByRole('status')).toBeInTheDocument()
+      expect(login).toHaveBeenCalledTimes(1)
     })
 
     it('エラーのある項目を入力し直すと、その項目のエラーだけ消える', async () => {
@@ -97,36 +135,107 @@ describe('LoginPage', () => {
     })
   })
 
-  describe('送信', () => {
-    it('正しい入力で送信すると完了メッセージが出る', async () => {
+  describe('ログイン API', () => {
+    it('入力内容で login() を呼び、成功したら /window-size に移動する', async () => {
+      login.mockResolvedValue({ id: 1, email: VALID_EMAIL })
       const { user, email, password, submit } = setup()
 
-      await user.type(email, 'user@example.com')
-      await user.type(password, 'password123')
+      await user.type(email, `  ${VALID_EMAIL} `)
+      await user.type(password, VALID_PASSWORD)
       await user.click(submit)
 
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      expect(screen.getByRole('status')).toHaveTextContent('API 連携は未実装です')
+      expect(login).toHaveBeenCalledWith({
+        email: VALID_EMAIL,
+        password: VALID_PASSWORD,
+        remember: false,
+      })
+      expect(await screen.findByText('ログイン後の画面')).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'ログイン' })).not.toBeInTheDocument()
+    })
+
+    it('「ログイン状態を保持する」をオンにすると remember=true で送る', async () => {
+      login.mockResolvedValue({ id: 1, email: VALID_EMAIL })
+      const { user, email, password, submit } = setup()
+
+      await fillValid(user, email, password)
+      await user.click(screen.getByRole('checkbox', { name: 'ログイン状態を保持する' }))
+      await user.click(submit)
+
+      expect(login).toHaveBeenCalledWith(expect.objectContaining({ remember: true }))
     })
 
     it('Enter キーでも送信できる', async () => {
+      login.mockResolvedValue({ id: 1, email: VALID_EMAIL })
       const { user, email, password } = setup()
 
-      await user.type(email, 'user@example.com')
-      await user.type(password, 'password123{Enter}')
+      await user.type(email, VALID_EMAIL)
+      await user.type(password, `${VALID_PASSWORD}{Enter}`)
 
-      expect(screen.getByRole('status')).toBeInTheDocument()
+      expect(await screen.findByText('ログイン後の画面')).toBeInTheDocument()
     })
 
-    it('送信後に入力を変更すると完了メッセージが消える', async () => {
+    it('送信中はボタンが無効になり「ログイン中…」と表示され、二重送信されない', async () => {
+      const pending = deferred()
+      login.mockReturnValue(pending.promise)
       const { user, email, password, submit } = setup()
 
-      await user.type(email, 'user@example.com')
-      await user.type(password, 'password123')
+      await fillValid(user, email, password)
       await user.click(submit)
-      await user.type(password, 'x')
 
-      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      const busyButton = screen.getByRole('button', { name: 'ログイン中…' })
+      expect(busyButton).toBeDisabled()
+      expect(busyButton.form).toHaveAttribute('aria-busy', 'true')
+
+      await user.type(password, '{Enter}')
+      expect(login).toHaveBeenCalledTimes(1)
+
+      pending.resolve({ id: 1, email: VALID_EMAIL })
+      expect(await screen.findByText('ログイン後の画面')).toBeInTheDocument()
+    })
+
+    it.each([
+      ['invalid_credentials', 'メールアドレスまたはパスワードが正しくありません'],
+      ['network', '通信に失敗しました。ネットワーク接続を確認してください'],
+      ['server', 'ログインに失敗しました。時間をおいて再度お試しください'],
+    ])('失敗（%s）したらメッセージを出し、ログイン画面に留まる', async (kind, message) => {
+      login.mockRejectedValue(new AuthError(kind, 'test'))
+      const { user, email, password, submit } = setup()
+
+      await fillValid(user, email, password)
+      await user.click(submit)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(message)
+      expect(screen.getByRole('button', { name: 'ログイン' })).toBeEnabled()
+      expect(screen.queryByText('ログイン後の画面')).not.toBeInTheDocument()
+    })
+
+    it('AuthError 以外の例外でも汎用メッセージを出す', async () => {
+      login.mockRejectedValue(new Error('unexpected'))
+      const { user, email, password, submit } = setup()
+
+      await fillValid(user, email, password)
+      await user.click(submit)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'ログインに失敗しました。時間をおいて再度お試しください',
+      )
+    })
+
+    it('失敗メッセージは入力し直すと消え、再送信で成功できる', async () => {
+      login.mockRejectedValueOnce(new AuthError('invalid_credentials', 'test'))
+      login.mockResolvedValueOnce({ id: 1, email: VALID_EMAIL })
+      const { user, email, password, submit } = setup()
+
+      await fillValid(user, email, password)
+      await user.click(submit)
+      expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+      await user.type(password, 'x')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+      await user.click(submit)
+      expect(await screen.findByText('ログイン後の画面')).toBeInTheDocument()
+      expect(login).toHaveBeenCalledTimes(2)
     })
   })
 
@@ -153,6 +262,7 @@ describe('LoginPage', () => {
       await user.click(screen.getByRole('button', { name: '表示' }))
 
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(login).not.toHaveBeenCalled()
     })
 
     it('ログイン状態を保持するのチェックを切り替えられる', async () => {

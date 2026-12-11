@@ -26,4 +26,11 @@ export default defineConfig([
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
     },
   },
+  {
+    // Node.js 上で動く設定ファイルと開発用モック
+    files: ['vite.config.js', 'dev/**/*.js'],
+    languageOptions: {
+      globals: globals.node,
+    },
+  },
 ])

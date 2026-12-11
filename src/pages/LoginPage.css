@@ -5,7 +5,6 @@
   --login-accent: #646cff;
   --login-accent-hover: #535bf2;
   --login-error: #cf222e;
-  --login-success: #1a7f37;
 
   box-sizing: border-box;
   display: flex;
@@ -125,16 +124,23 @@
   font-weight: 600;
 }
 
-.login__submit:hover {
+.login__submit:hover:not(:disabled) {
   background-color: var(--login-accent-hover);
   border-color: transparent;
 }
 
-.login__notice {
-  margin: 16px 0 0;
-  color: var(--login-success);
+.login__submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.login__server-error {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--login-error);
+  border-radius: 8px;
+  color: var(--login-error);
   font-size: 0.85rem;
-  text-align: center;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -143,6 +149,5 @@
     --login-border: #3d444d;
     --login-text-muted: #9198a1;
     --login-error: #ff7b72;
-    --login-success: #3fb950;
   }
 }

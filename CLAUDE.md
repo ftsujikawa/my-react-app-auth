@@ -14,7 +14,7 @@ Vite + React の学習用アプリ。JavaScript（JSX）のみで、TypeScript �
 ## コマンド
 
 ```sh
-npm run dev       # 開発サーバー（http://localhost:5173）
+npm run dev       # 開発サーバー（http://localhost:5173）。/api はモック API が応答する
 npm run build     # 本番ビルド（dist/ に出力）
 npm run preview   # ビルド結果の確認
 npm run lint      # ESLint
@@ -35,6 +35,9 @@ src/
   App.css             # 未使用（テンプレート由来）
   index.css           # グローバルスタイル（色・フォント・ボタン等。レイアウトは持たない）
   setupTests.js       # Vitest のセットアップ（jest-dom matcher と cleanup）
+  api/
+    auth.js           # 認証 API クライアント（login()、AuthError）
+    auth.test.js
   components/
     Layout.jsx        # 全ページ共通の枠（Header + <Outlet>）。ヘッダー下の領域で中央寄せ
     Layout.css
@@ -42,16 +45,38 @@ src/
     Header.css
     Header.test.jsx
   pages/
-    LoginPage.jsx     # ログイン画面（UI とクライアント側バリデーションのみ）
+    LoginPage.jsx     # ログイン画面（バリデーション → login() → 成功で /window-size へ）
     LoginPage.css     # ログイン画面専用スタイル
     LoginPage.test.jsx
     WindowSizePage.jsx       # ウィンドウサイズ表示
     WindowSizePage.test.jsx
     NotFoundPage.jsx  # 404 ページ
+dev/
+  mockApi.js          # 開発サーバー専用のモック API（Vite プラグイン。本番ビルドには入らない）
 public/               # そのまま配信される静的ファイル
 ```
 
-画面単位のコンポーネントは `src/pages/`、複数画面で使う部品（レイアウト、ヘッダー等）は `src/components/` に置き、CSS とテストを同じディレクトリに並べる。
+画面単位のコンポーネントは `src/pages/`、複数画面で使う部品（レイアウト、ヘッダー等）は `src/components/`、API 呼び出しは `src/api/` に置き、CSS とテストを同じディレクトリに並べる。コンポーネントから `fetch` を直接呼ばない。
+
+## API
+
+認証は **Cookie 方式**：サーバーが HttpOnly のセッション Cookie を発行し、フロントはトークンを保持しない。`fetch` には `credentials: 'include'` を付ける。API は同一オリジンの `/api` 配下を呼ぶ（CORS 不要）。
+
+**仮仕様**（バックエンド未実装。確定したらここと `src/api/` / `dev/mockApi.js` を合わせて更新する）
+
+| | |
+|---|---|
+| リクエスト | `POST /api/auth/login`、JSON `{ email, password, remember }` |
+| 成功 | `200` `{ user: { id, email } }` + `Set-Cookie`（`remember: true` なら永続 Cookie） |
+| 認証失敗 | `401` `{ message }` |
+
+`login()` は失敗時に `AuthError` を投げ、`kind` が `invalid_credentials`（401）/ `network`（通信失敗）/ `server`（その他）のどれかになる。画面に出す文言への変換は `LoginPage` 側で行う。
+
+**開発中の API の切り替え**
+- 既定：`npm run dev` で [dev/mockApi.js](dev/mockApi.js) のモックが応答する。テスト用アカウントは `user@example.com` / `password123`（応答は 500ms 遅延）。
+- 本物の API：`.env.local` に `API_PROXY_TARGET=http://localhost:8080` のように書くと、モックの代わりに `/api` をそこへ転送する。`VITE_` 接頭辞を付けないのはクライアントに公開しないため。
+- `npm run preview` にはモックも転送もないので `/api` は 404 になる。
+- 本番では同一オリジンの `/api` に API がある前提。
 
 ## ルーティング
 
@@ -84,7 +109,9 @@ public/               # そのまま配信される静的ファイル
 
 ## テストの書き方
 
-- テストファイルは対象と同じディレクトリに `*.test.jsx` で置く。
+- テストファイルは対象と同じディレクトリに `*.test.jsx`（JSX を含まないものは `*.test.js`）で置く。
+- API クライアントのテストは `vi.stubGlobal('fetch', ...)` で fetch を差し替える。画面のテストでは `vi.mock('../api/auth.js', ...)` で API 関数ごと差し替え、通信には触れない。
+- `useNavigate` などルーターを使うコンポーネントは `MemoryRouter` で包んでテストする。
 - Vitest の globals は無効。`describe` / `it` / `expect` / `vi` は `vitest` から明示的に import する（ESLint の globals 設定を変えないため）。
 - 要素はロールやラベルで取得する（`getByRole`, `getByLabelText`）。`data-testid` やクラス名には頼らない。
 - ユーザー操作は `@testing-library/user-event` の `userEvent.setup()` を使う。
@@ -93,8 +120,10 @@ public/               # そのまま配信される静的ファイル
 
 ## 現状と未対応事項
 
-- ログイン画面は **API 未連携**。`LoginPage.jsx` の `handleSubmit` 内の TODO に API 呼び出しを実装する予定。
-- ログイン必須ルートの保護、ログイン状態に応じたヘッダー表示の出し分けは未実装。
+- ログイン API は**仮仕様**。バックエンドが用意できたら仕様を突き合わせる。
+- ログイン状態をアプリ全体で保持していない。Cookie 方式のためリロード後にログイン中か判定するには `/api/auth/me` のような API が必要。
+- ログイン必須ルートの保護、ログイン状態に応じたヘッダー表示の出し分け、ログアウトは未実装（上記が前提）。
+- 「パスワードをお忘れですか？」のリンク先は未実装（`href="#"`）。
 
 ## 作業の進め方
 

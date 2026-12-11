@@ -1,8 +1,17 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router'
+import { AuthError, login } from '../api/auth.js'
 import './LoginPage.css'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PASSWORD_MIN_LENGTH = 8
+const REDIRECT_AFTER_LOGIN = '/window-size'
+
+const SERVER_ERROR_MESSAGES = {
+  invalid_credentials: 'メールアドレスまたはパスワードが正しくありません',
+  network: '通信に失敗しました。ネットワーク接続を確認してください',
+  server: 'ログインに失敗しました。時間をおいて再度お試しください',
+}
 
 function validate({ email, password }) {
   const errors = {}
@@ -22,39 +31,59 @@ function validate({ email, password }) {
   return errors
 }
 
+function toServerErrorMessage(error) {
+  const kind = error instanceof AuthError ? error.kind : 'server'
+  return SERVER_ERROR_MESSAGES[kind] ?? SERVER_ERROR_MESSAGES.server
+}
+
 function LoginPage() {
+  const navigate = useNavigate()
   const [values, setValues] = useState({ email: '', password: '', remember: false })
   const [errors, setErrors] = useState({})
   const [showPassword, setShowPassword] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [serverError, setServerError] = useState('')
 
   const handleChange = (event) => {
     const { name, type, value, checked } = event.target
     setValues((prev) => ({ ...prev, [name]: type === 'checkbox' ? checked : value }))
-    // 入力し直したら、その項目のエラーと送信済みメッセージを消す
+    // 入力し直したら、その項目のエラーとサーバーエラーを消す
     if (errors[name]) {
       setErrors((prev) => ({ ...prev, [name]: undefined }))
     }
-    setSubmitted(false)
+    setServerError('')
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
-    const nextErrors = validate(values)
-    setErrors(nextErrors)
-
-    if (Object.keys(nextErrors).length > 0) {
-      setSubmitted(false)
+    if (submitting) {
       return
     }
 
-    // TODO: API 連携は未実装。ここでログイン API を呼び出す予定。
-    setSubmitted(true)
+    const nextErrors = validate(values)
+    setErrors(nextErrors)
+    setServerError('')
+    if (Object.keys(nextErrors).length > 0) {
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      await login({
+        email: values.email.trim(),
+        password: values.password,
+        remember: values.remember,
+      })
+      navigate(REDIRECT_AFTER_LOGIN)
+    } catch (error) {
+      setServerError(toServerErrorMessage(error))
+      setSubmitting(false)
+    }
   }
 
   return (
     <main className="login">
-      <form className="login__card" onSubmit={handleSubmit} noValidate>
+      <form className="login__card" onSubmit={handleSubmit} noValidate aria-busy={submitting}>
         <h1 className="login__title">ログイン</h1>
         <p className="login__lead">アカウント情報を入力してください</p>
 
@@ -129,15 +158,15 @@ function LoginPage() {
           </a>
         </div>
 
-        <button type="submit" className="login__submit">
-          ログイン
-        </button>
-
-        {submitted && (
-          <p className="login__notice" role="status">
-            入力内容に問題はありません（API 連携は未実装です）
+        {serverError && (
+          <p className="login__server-error" role="alert">
+            {serverError}
           </p>
         )}
+
+        <button type="submit" className="login__submit" disabled={submitting}>
+          {submitting ? 'ログイン中…' : 'ログイン'}
+        </button>
       </form>
     </main>
   )
