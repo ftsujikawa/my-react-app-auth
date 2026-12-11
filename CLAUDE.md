@@ -67,7 +67,6 @@ public/               # そのまま配信される静的ファイル
 
 - ログイン画面は **API 未連携**。`LoginPage.jsx` の `handleSubmit` 内の TODO に API 呼び出しを実装する予定。
 - ルーティングは未導入。`main.jsx` で表示するコンポーネントを直接切り替えている。
-- `npm audit` で開発用依存（vite 7.3.0、rollup、@babel/core など）に脆弱性の指摘あり。本番依存は 0 件。未対応。
 
 ## 作業の進め方
 
