@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router'
 import { AuthError } from '../api/auth.js'
 import { useAuth } from '../auth/AuthContext.js'
 import { validateEmail, validatePassword } from '../lib/validation.js'
+import '../styles/auth-form.css'
 import './LoginPage.css'
 
 const SERVER_ERROR_MESSAGES = {
@@ -78,24 +79,24 @@ function LoginPage() {
   }
 
   return (
-    <main className="login">
-      <form className="login__card" onSubmit={handleSubmit} noValidate aria-busy={submitting}>
-        <h1 className="login__title">ログイン</h1>
-        <p className="login__lead">アカウント情報を入力してください</p>
+    <main className="auth-form">
+      <form className="auth-form__card" onSubmit={handleSubmit} noValidate aria-busy={submitting}>
+        <h1 className="auth-form__title">ログイン</h1>
+        <p className="auth-form__lead">アカウント情報を入力してください</p>
 
         {expired && (
-          <p className="login__notice" role="status">
+          <p className="auth-form__notice" role="status">
             セッションの有効期限が切れました。もう一度ログインしてください
           </p>
         )}
         {passwordReset && (
-          <p className="login__notice" role="status">
+          <p className="auth-form__notice" role="status">
             パスワードを変更しました。新しいパスワードでログインしてください
           </p>
         )}
 
-        <div className="login__field">
-          <label htmlFor="login-email" className="login__label">
+        <div className="auth-form__field">
+          <label htmlFor="login-email" className="auth-form__label">
             メールアドレス
           </label>
           <input
@@ -103,7 +104,7 @@ function LoginPage() {
             name="email"
             type="email"
             autoComplete="email"
-            className="login__input"
+            className="auth-form__input"
             value={values.email}
             onChange={handleChange}
             aria-invalid={Boolean(errors.email)}
@@ -111,14 +112,14 @@ function LoginPage() {
             placeholder="you@example.com"
           />
           {errors.email && (
-            <p id="login-email-error" className="login__error" role="alert">
+            <p id="login-email-error" className="auth-form__error" role="alert">
               {errors.email}
             </p>
           )}
         </div>
 
-        <div className="login__field">
-          <label htmlFor="login-password" className="login__label">
+        <div className="auth-form__field">
+          <label htmlFor="login-password" className="auth-form__label">
             パスワード
           </label>
           <div className="login__password">
@@ -127,7 +128,7 @@ function LoginPage() {
               name="password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
-              className="login__input"
+              className="auth-form__input"
               value={values.password}
               onChange={handleChange}
               aria-invalid={Boolean(errors.password)}
@@ -144,7 +145,7 @@ function LoginPage() {
             </button>
           </div>
           {errors.password && (
-            <p id="login-password-error" className="login__error" role="alert">
+            <p id="login-password-error" className="auth-form__error" role="alert">
               {errors.password}
             </p>
           )}
@@ -160,18 +161,18 @@ function LoginPage() {
             />
             ログイン状態を保持する
           </label>
-          <Link to="/forgot-password" className="login__link">
+          <Link to="/forgot-password" className="auth-form__link">
             パスワードをお忘れですか？
           </Link>
         </div>
 
         {serverError && (
-          <p className="login__server-error" role="alert">
+          <p className="auth-form__server-error" role="alert">
             {serverError}
           </p>
         )}
 
-        <button type="submit" className="login__submit" disabled={submitting}>
+        <button type="submit" className="auth-form__submit" disabled={submitting}>
           {submitting ? 'ログイン中…' : 'ログイン'}
         </button>
       </form>

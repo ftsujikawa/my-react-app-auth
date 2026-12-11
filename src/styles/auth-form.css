@@ -1,0 +1,173 @@
+/*
+ * 認証まわりの画面（ログイン、パスワード再設定の申請・設定）で共有するフォームのスタイル。
+ * 画面固有のものは各画面の CSS に書き、色は下の --auth-* 変数を使う。
+ *
+ * 構造:
+ *   <main class="auth-form">
+ *     <form class="auth-form__card"> … </form>   （送信フォームでなければ <div>）
+ *   </main>
+ */
+.auth-form {
+  --auth-bg: #ffffff;
+  --auth-border: #d0d7de;
+  --auth-text-muted: #57606a;
+  --auth-accent: #646cff;
+  --auth-accent-hover: #535bf2;
+  --auth-error: #cf222e;
+
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 0;
+}
+
+.auth-form *,
+.auth-form *::before,
+.auth-form *::after {
+  box-sizing: border-box;
+}
+
+.auth-form__card {
+  /* 親（.layout__content）が flex で中央寄せするため内容幅に縮む。画面幅基準で幅を決める */
+  width: min(400px, calc(100vw - 32px));
+  padding: 32px 24px;
+  border: 1px solid var(--auth-border);
+  border-radius: 12px;
+  background: var(--auth-bg);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
+}
+
+/* ---- 見出し・本文 ---- */
+
+.auth-form__title {
+  margin: 0 0 4px;
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+/* 見出しの文言が長い画面用 */
+.auth-form__title--compact {
+  font-size: 1.5rem;
+}
+
+.auth-form__lead {
+  margin: 0 0 24px;
+  color: var(--auth-text-muted);
+  font-size: 0.9rem;
+}
+
+.auth-form__message {
+  margin: 0 0 24px;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+/* ---- 入力項目 ---- */
+
+.auth-form__field {
+  margin-bottom: 16px;
+}
+
+.auth-form__label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.auth-form__input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--auth-border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.auth-form__input:focus {
+  outline: 2px solid var(--auth-accent);
+  outline-offset: 1px;
+  border-color: var(--auth-accent);
+}
+
+.auth-form__input[aria-invalid='true'] {
+  border-color: var(--auth-error);
+}
+
+.auth-form__hint {
+  margin: 6px 0 0;
+  color: var(--auth-text-muted);
+  font-size: 0.8rem;
+}
+
+.auth-form__error {
+  margin: 6px 0 0;
+  color: var(--auth-error);
+  font-size: 0.8rem;
+}
+
+/* ---- フォーム全体へのメッセージ ---- */
+
+.auth-form__notice {
+  margin: -8px 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--auth-accent);
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+
+.auth-form__server-error {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--auth-error);
+  border-radius: 8px;
+  color: var(--auth-error);
+  font-size: 0.85rem;
+}
+
+/* ---- ボタン・リンク ---- */
+
+.auth-form__submit {
+  width: 100%;
+  padding: 12px;
+  background-color: var(--auth-accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.auth-form__submit:hover:not(:disabled) {
+  background-color: var(--auth-accent-hover);
+  border-color: transparent;
+}
+
+.auth-form__submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.auth-form__secondary {
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid var(--auth-border);
+}
+
+.auth-form__link {
+  color: var(--auth-accent);
+}
+
+.auth-form__footer {
+  margin: 24px 0 0;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+@media (prefers-color-scheme: dark) {
+  .auth-form {
+    --auth-bg: #1e1e1e;
+    --auth-border: #3d444d;
+    --auth-text-muted: #9198a1;
+    --auth-error: #ff7b72;
+  }
+}

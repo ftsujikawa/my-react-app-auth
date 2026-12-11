@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { AuthError } from '../api/client.js'
 import { confirmPasswordReset } from '../api/passwordReset.js'
 import { PASSWORD_MIN_LENGTH, validatePassword } from '../lib/validation.js'
-import './PasswordReset.css'
+import '../styles/auth-form.css'
 
 const SERVER_ERROR_MESSAGES = {
   network: '通信に失敗しました。ネットワーク接続を確認してください',
@@ -31,14 +31,14 @@ function validate({ password, confirmation }) {
 
 function InvalidLink() {
   return (
-    <main className="reset">
-      <div className="reset__card">
-        <h1 className="reset__title">パスワードの再設定</h1>
-        <p className="reset__server-error" role="alert">
+    <main className="auth-form">
+      <div className="auth-form__card">
+        <h1 className="auth-form__title auth-form__title--compact">パスワードの再設定</h1>
+        <p className="auth-form__server-error" role="alert">
           リンクが無効か、有効期限が切れています。もう一度再設定を申請してください。
         </p>
-        <p className="reset__footer">
-          <Link to="/forgot-password" className="reset__link">
+        <p className="auth-form__footer">
+          <Link to="/forgot-password" className="auth-form__link">
             再設定を申請し直す
           </Link>
         </p>
@@ -103,13 +103,13 @@ function ResetPasswordPage() {
   }
 
   return (
-    <main className="reset">
-      <form className="reset__card" onSubmit={handleSubmit} noValidate aria-busy={submitting}>
-        <h1 className="reset__title">新しいパスワードの設定</h1>
-        <p className="reset__lead">新しいパスワードを入力してください。</p>
+    <main className="auth-form">
+      <form className="auth-form__card" onSubmit={handleSubmit} noValidate aria-busy={submitting}>
+        <h1 className="auth-form__title auth-form__title--compact">新しいパスワードの設定</h1>
+        <p className="auth-form__lead">新しいパスワードを入力してください。</p>
 
-        <div className="reset__field">
-          <label htmlFor="reset-password" className="reset__label">
+        <div className="auth-form__field">
+          <label htmlFor="reset-password" className="auth-form__label">
             新しいパスワード
           </label>
           <input
@@ -117,25 +117,25 @@ function ResetPasswordPage() {
             name="password"
             type="password"
             autoComplete="new-password"
-            className="reset__input"
+            className="auth-form__input"
             value={values.password}
             onChange={handleChange}
             aria-invalid={Boolean(errors.password)}
             aria-describedby={errors.password ? 'reset-password-error' : 'reset-password-hint'}
           />
           {errors.password ? (
-            <p id="reset-password-error" className="reset__error" role="alert">
+            <p id="reset-password-error" className="auth-form__error" role="alert">
               {errors.password}
             </p>
           ) : (
-            <p id="reset-password-hint" className="reset__hint">
+            <p id="reset-password-hint" className="auth-form__hint">
               {PASSWORD_MIN_LENGTH}文字以上で入力してください
             </p>
           )}
         </div>
 
-        <div className="reset__field">
-          <label htmlFor="reset-confirmation" className="reset__label">
+        <div className="auth-form__field">
+          <label htmlFor="reset-confirmation" className="auth-form__label">
             新しいパスワード（確認）
           </label>
           <input
@@ -143,26 +143,26 @@ function ResetPasswordPage() {
             name="confirmation"
             type="password"
             autoComplete="new-password"
-            className="reset__input"
+            className="auth-form__input"
             value={values.confirmation}
             onChange={handleChange}
             aria-invalid={Boolean(errors.confirmation)}
             aria-describedby={errors.confirmation ? 'reset-confirmation-error' : undefined}
           />
           {errors.confirmation && (
-            <p id="reset-confirmation-error" className="reset__error" role="alert">
+            <p id="reset-confirmation-error" className="auth-form__error" role="alert">
               {errors.confirmation}
             </p>
           )}
         </div>
 
         {serverError && (
-          <p className="reset__server-error" role="alert">
+          <p className="auth-form__server-error" role="alert">
             {serverError}
           </p>
         )}
 
-        <button type="submit" className="reset__submit" disabled={submitting}>
+        <button type="submit" className="auth-form__submit" disabled={submitting}>
           {submitting ? '変更中…' : 'パスワードを変更'}
         </button>
       </form>

@@ -60,22 +60,23 @@ src/
     validation.test.js
   pages/
     LoginPage.jsx     # ログイン画面（バリデーション → useAuth().login()。遷移は GuestOnly が行う）
-    LoginPage.css     # ログイン画面専用スタイル
+    LoginPage.css     # ログイン画面固有のスタイル（パスワード表示切替・オプション行）
     LoginPage.test.jsx
     ForgotPasswordPage.jsx   # パスワード再設定の申請（メールアドレス入力 → 送信完了の案内）
     ForgotPasswordPage.test.jsx
     ResetPasswordPage.jsx    # 新しいパスワードの設定（?token=...。成功で /login へ）
     ResetPasswordPage.test.jsx
-    PasswordReset.css        # 上記 2 画面で共有するスタイル（.reset__*）
     WindowSizePage.jsx       # ウィンドウサイズ表示
     WindowSizePage.test.jsx
     NotFoundPage.jsx  # 404 ページ
+  styles/
+    auth-form.css     # 認証系画面（ログイン・パスワード再設定）共通のフォームスタイル（.auth-form__*）
 dev/
   mockApi.js          # 開発サーバー専用のモック API（Vite プラグイン。本番ビルドには入らない）
 public/               # そのまま配信される静的ファイル
 ```
 
-画面単位のコンポーネントは `src/pages/`、複数画面で使う部品（レイアウト、ヘッダー等）は `src/components/`、API 呼び出しは `src/api/`、認証状態とルートガードは `src/auth/`、React に依存しない共通処理（入力チェック等）は `src/lib/` に置き、CSS とテストを同じディレクトリに並べる。コンポーネントから `fetch` を直接呼ばない。**`src/api/` の関数も `fetch` ではなく `apiFetch()` を使う**（401 がセッション切れとして通知されるようにするため）。
+画面単位のコンポーネントは `src/pages/`、複数画面で使う部品（レイアウト、ヘッダー等）は `src/components/`、API 呼び出しは `src/api/`、認証状態とルートガードは `src/auth/`、React に依存しない共通処理（入力チェック等）は `src/lib/`、複数画面で共有する CSS は `src/styles/` に置き、画面・部品固有の CSS とテストは対象と同じディレクトリに並べる。コンポーネントから `fetch` を直接呼ばない。**`src/api/` の関数も `fetch` ではなく `apiFetch()` を使う**（401 がセッション切れとして通知されるようにするため）。
 
 ## API
 
@@ -153,7 +154,9 @@ public/               # そのまま配信される静的ファイル
 - `react-hooks` の recommended ルールに従う。`useEffect` で購読・イベント登録をしたら必ずクリーンアップを返す。
 - **`useMemo` / `useCallback` / `React.memo` は原則書かない**。React Compiler が自動でメモ化する。レンダー中の副作用や props・state の直接変更はコンパイラの前提を壊すので禁止。
 - 書式：新しく書くコードはセミコロンなし・シングルクォート（`main.jsx` と `pages/` に合わせる）。`App.jsx` は旧来の書式が混在しているが、差分を小さくするため書式だけの修正はしない。Prettier は未導入。
-- CSS：コンポーネント専用の CSS ファイルを作り、BEM 風のクラス名（例 `login__input`）で他と衝突させない。色は CSS 変数で定義し、`prefers-color-scheme: dark` で切り替える。
+- CSS：コンポーネント専用の CSS ファイルを作り、BEM 風のクラス名（例 `login__toggle`）で他と衝突させない。色は CSS 変数で定義し、`prefers-color-scheme: dark` で切り替える。
+- 認証系の画面（カード型のフォーム）は [src/styles/auth-form.css](src/styles/auth-form.css) の `.auth-form` / `.auth-form__*` を使う。画面固有の要素だけ画面の CSS に書き、色は `--auth-*` 変数を参照する（例：`LoginPage.css` のパスワード表示切替）。見出しが長い画面は `auth-form__title--compact` を付ける。
+- 共通 CSS をいじるときは、全認証画面の見た目が変わる。見た目を変えない整理なら、変更前後のスクリーンショット比較で確認する（ヘッドレス Chrome は幅 500px 未満にできない点に注意）。
 - アクセシビリティ：入力欄は `<label htmlFor>` で関連付け、エラー時は `aria-invalid` と `aria-describedby` を付ける。
 
 ## テストの書き方
@@ -181,7 +184,6 @@ public/               # そのまま配信される静的ファイル
 - タブを開いたまま操作しない間のセッション切れは、次にタブへ戻るか API を呼ぶまで検知しない（ポーリングなし）。
 - `/me` の失敗（通信エラー等）は未ログイン扱いで、専用のエラー表示はない。
 - パスワード再設定：実際のメール送信・申請回数の制限はバックエンド側の担当（モックはターミナル出力のみ）。パスワード強度は 8 文字以上かだけ見ている。再設定後の自動ログインはしない。
-- `LoginPage.css` と `PasswordReset.css` はカード・入力欄・ボタンのスタイルが重複している。画面が増えたら共通化を検討する。
 
 ## 作業の進め方
 

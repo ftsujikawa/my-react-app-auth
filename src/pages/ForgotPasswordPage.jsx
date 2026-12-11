@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { AuthError } from '../api/client.js'
 import { requestPasswordReset } from '../api/passwordReset.js'
 import { validateEmail } from '../lib/validation.js'
-import './PasswordReset.css'
+import '../styles/auth-form.css'
 
 const SERVER_ERROR_MESSAGES = {
   network: '通信に失敗しました。ネットワーク接続を確認してください',
@@ -62,18 +62,18 @@ function ForgotPasswordPage() {
 
   if (sentTo) {
     return (
-      <main className="reset">
-        <div className="reset__card">
-          <h1 className="reset__title">メールを確認してください</h1>
+      <main className="auth-form">
+        <div className="auth-form__card">
+          <h1 className="auth-form__title auth-form__title--compact">メールを確認してください</h1>
           {/* アカウントの有無を明かさないため、登録の有無にかかわらず同じ文言にする */}
-          <p className="reset__message" role="status">
+          <p className="auth-form__message" role="status">
             {sentTo} 宛てに、パスワード再設定用のリンクを送信しました。メールが届かない場合は、アドレスを確認して再度お試しください。
           </p>
-          <button type="button" className="reset__secondary" onClick={handleRetry}>
+          <button type="button" className="auth-form__secondary" onClick={handleRetry}>
             別のアドレスで再送信する
           </button>
-          <p className="reset__footer">
-            <Link to="/login" className="reset__link">
+          <p className="auth-form__footer">
+            <Link to="/login" className="auth-form__link">
               ログイン画面へ戻る
             </Link>
           </p>
@@ -83,15 +83,15 @@ function ForgotPasswordPage() {
   }
 
   return (
-    <main className="reset">
-      <form className="reset__card" onSubmit={handleSubmit} noValidate aria-busy={submitting}>
-        <h1 className="reset__title">パスワードの再設定</h1>
-        <p className="reset__lead">
+    <main className="auth-form">
+      <form className="auth-form__card" onSubmit={handleSubmit} noValidate aria-busy={submitting}>
+        <h1 className="auth-form__title auth-form__title--compact">パスワードの再設定</h1>
+        <p className="auth-form__lead">
           登録したメールアドレスを入力してください。再設定用のリンクを送信します。
         </p>
 
-        <div className="reset__field">
-          <label htmlFor="forgot-email" className="reset__label">
+        <div className="auth-form__field">
+          <label htmlFor="forgot-email" className="auth-form__label">
             メールアドレス
           </label>
           <input
@@ -99,7 +99,7 @@ function ForgotPasswordPage() {
             name="email"
             type="email"
             autoComplete="email"
-            className="reset__input"
+            className="auth-form__input"
             value={email}
             onChange={handleChange}
             aria-invalid={Boolean(emailError)}
@@ -107,24 +107,24 @@ function ForgotPasswordPage() {
             placeholder="you@example.com"
           />
           {emailError && (
-            <p id="forgot-email-error" className="reset__error" role="alert">
+            <p id="forgot-email-error" className="auth-form__error" role="alert">
               {emailError}
             </p>
           )}
         </div>
 
         {serverError && (
-          <p className="reset__server-error" role="alert">
+          <p className="auth-form__server-error" role="alert">
             {serverError}
           </p>
         )}
 
-        <button type="submit" className="reset__submit" disabled={submitting}>
+        <button type="submit" className="auth-form__submit" disabled={submitting}>
           {submitting ? '送信中…' : '再設定リンクを送信'}
         </button>
 
-        <p className="reset__footer">
-          <Link to="/login" className="reset__link">
+        <p className="auth-form__footer">
+          <Link to="/login" className="auth-form__link">
             ログイン画面へ戻る
           </Link>
         </p>

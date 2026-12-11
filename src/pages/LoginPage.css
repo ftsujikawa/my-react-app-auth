@@ -1,83 +1,11 @@
-.login {
-  --login-bg: #ffffff;
-  --login-border: #d0d7de;
-  --login-text-muted: #57606a;
-  --login-accent: #646cff;
-  --login-accent-hover: #535bf2;
-  --login-error: #cf222e;
-
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px 0;
-}
-
-.login *,
-.login *::before,
-.login *::after {
-  box-sizing: border-box;
-}
-
-.login__card {
-  /* 親（.layout__content）が flex で中央寄せするため内容幅に縮む。画面幅基準で幅を決める */
-  width: min(400px, calc(100vw - 32px));
-  padding: 32px 24px;
-  border: 1px solid var(--login-border);
-  border-radius: 12px;
-  background: var(--login-bg);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
-}
-
-.login__title {
-  margin: 0 0 4px;
-  font-size: 1.75rem;
-  line-height: 1.2;
-}
-
-.login__lead {
-  margin: 0 0 24px;
-  color: var(--login-text-muted);
-  font-size: 0.9rem;
-}
-
-.login__field {
-  margin-bottom: 16px;
-}
-
-.login__label {
-  display: block;
-  margin-bottom: 6px;
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
-.login__input {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--login-border);
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-}
-
-.login__input:focus {
-  outline: 2px solid var(--login-accent);
-  outline-offset: 1px;
-  border-color: var(--login-accent);
-}
-
-.login__input[aria-invalid='true'] {
-  border-color: var(--login-error);
-}
+/* ログイン画面固有のスタイル。共通部分は src/styles/auth-form.css（色は --auth-* 変数） */
 
 .login__password {
   display: flex;
   gap: 8px;
 }
 
-.login__password .login__input {
+.login__password .auth-form__input {
   flex: 1;
   min-width: 0;
 }
@@ -85,14 +13,8 @@
 .login__toggle {
   flex-shrink: 0;
   padding: 0 12px;
-  border: 1px solid var(--login-border);
+  border: 1px solid var(--auth-border);
   font-size: 0.85rem;
-}
-
-.login__error {
-  margin: 6px 0 0;
-  color: var(--login-error);
-  font-size: 0.8rem;
 }
 
 .login__options {
@@ -110,52 +32,4 @@
   align-items: center;
   gap: 6px;
   cursor: pointer;
-}
-
-.login__link {
-  color: var(--login-accent);
-}
-
-.login__submit {
-  width: 100%;
-  padding: 12px;
-  background-color: var(--login-accent);
-  color: #ffffff;
-  font-weight: 600;
-}
-
-.login__submit:hover:not(:disabled) {
-  background-color: var(--login-accent-hover);
-  border-color: transparent;
-}
-
-.login__submit:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.login__notice {
-  margin: -8px 0 16px;
-  padding: 10px 12px;
-  border: 1px solid var(--login-accent);
-  border-radius: 8px;
-  font-size: 0.85rem;
-}
-
-.login__server-error {
-  margin: 0 0 16px;
-  padding: 10px 12px;
-  border: 1px solid var(--login-error);
-  border-radius: 8px;
-  color: var(--login-error);
-  font-size: 0.85rem;
-}
-
-@media (prefers-color-scheme: dark) {
-  .login {
-    --login-bg: #1e1e1e;
-    --login-border: #3d444d;
-    --login-text-muted: #9198a1;
-    --login-error: #ff7b72;
-  }
 }
