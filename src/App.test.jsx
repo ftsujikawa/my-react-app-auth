@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
-import { fetchCurrentUser, login, logout } from './api/auth.js'
+import { AuthError, fetchCurrentUser, login, logout } from './api/auth.js'
 import { confirmPasswordReset, requestPasswordReset } from './api/passwordReset.js'
 import AuthProvider from './auth/AuthProvider.jsx'
 import App from './App.jsx'
@@ -25,9 +25,15 @@ function CurrentLocation() {
   return <p>現在の URL: {pathname + search}</p>
 }
 
-/** currentUser: null なら未ログイン、オブジェクトならログイン中として起動する */
-function renderAt(path, { currentUser = null } = {}) {
+/**
+ * currentUser: null なら未ログイン、オブジェクトならログイン中として起動する
+ * meError: 指定すると最初の /me がそのエラーで失敗する（再試行以降は currentUser を返す）
+ */
+function renderAt(path, { currentUser = null, meError } = {}) {
   fetchCurrentUser.mockResolvedValue(currentUser)
+  if (meError) {
+    fetchCurrentUser.mockRejectedValueOnce(meError)
+  }
   const user = userEvent.setup()
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -221,6 +227,62 @@ describe('App', () => {
 
       expect(screen.getByRole('heading', { name: '新しいパスワードの設定' })).toBeInTheDocument()
       expect(screen.getByText('現在の URL: /reset-password?token=abc')).toBeInTheDocument()
+    })
+  })
+
+  describe('ログイン状態の判定エラー', () => {
+    const NETWORK_MESSAGE =
+      'ログイン状態を確認できませんでした。ネットワーク接続を確認して、もう一度お試しください'
+    const networkError = () => new AuthError('network', 'x')
+
+    it('/window-size では、ログイン画面に飛ばさずエラー画面を出し、再試行で表示できる', async () => {
+      const { user } = renderAt('/window-size', { currentUser: USER, meError: networkError() })
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(NETWORK_MESSAGE)
+      expect(screen.getByText('現在の URL: /window-size')).toBeInTheDocument()
+      expect(screen.queryByRole('heading', LOGIN_HEADING)).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: '再試行' }))
+
+      expect(await screen.findByText(WINDOW_SIZE_TEXT)).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('/login でもエラー画面を出し、再試行で未ログインと分かればログイン画面を出す', async () => {
+      const { user } = renderAt('/login', { meError: networkError() })
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(NETWORK_MESSAGE)
+      expect(screen.queryByLabelText('メールアドレス')).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: '再試行' }))
+
+      expect(await screen.findByRole('heading', LOGIN_HEADING)).toBeInTheDocument()
+    })
+
+    it('/login で再試行してログイン中と分かれば /window-size へ進む', async () => {
+      const { user } = renderAt('/login', { currentUser: USER, meError: networkError() })
+      await screen.findByRole('alert')
+
+      await user.click(screen.getByRole('button', { name: '再試行' }))
+
+      expect(await screen.findByText(WINDOW_SIZE_TEXT)).toBeInTheDocument()
+      expect(screen.getByText('現在の URL: /window-size')).toBeInTheDocument()
+    })
+
+    it('/reset-password はログイン状態に関係なく表示する', async () => {
+      renderAt('/reset-password?token=abc', { meError: networkError() })
+      await waitFor(() => expect(fetchCurrentUser).toHaveBeenCalled())
+
+      expect(screen.getByRole('heading', { name: '新しいパスワードの設定' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '再試行' })).not.toBeInTheDocument()
+    })
+
+    it('ヘッダーにはログインリンクもログアウトボタンも出さない', async () => {
+      renderAt('/window-size', { meError: networkError() })
+      await screen.findByRole('alert')
+
+      expect(getNav().getAllByRole('link')).toHaveLength(1)
+      expect(getNav().queryByRole('button', { name: 'ログアウト' })).not.toBeInTheDocument()
     })
   })
 

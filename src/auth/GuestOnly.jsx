@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router'
 import LoadingScreen from '../components/LoadingScreen.jsx'
+import SessionErrorScreen from '../components/SessionErrorScreen.jsx'
 import { useAuth } from './AuthContext.js'
 
 const DEFAULT_REDIRECT = '/window-size'
@@ -15,6 +16,10 @@ function GuestOnly() {
 
   if (status === 'loading') {
     return <LoadingScreen />
+  }
+  // 判定できないまま未ログイン扱いにすると、ログイン中の人までログイン画面に出てしまうため
+  if (status === 'error') {
+    return <SessionErrorScreen />
   }
   if (status === 'authenticated') {
     return <Navigate to={location.state?.from ?? DEFAULT_REDIRECT} replace />

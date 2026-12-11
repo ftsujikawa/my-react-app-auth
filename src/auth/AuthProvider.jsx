@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
+  AuthError,
   fetchCurrentUser,
   login as loginRequest,
   logout as logoutRequest,
@@ -7,16 +8,27 @@ import {
 import { setUnauthorizedHandler } from '../api/client.js'
 import { AuthContext } from './AuthContext.js'
 
-const UNAUTHENTICATED = { status: 'unauthenticated', user: null, expired: false }
-const EXPIRED = { status: 'unauthenticated', user: null, expired: true }
+const LOADING = { status: 'loading', user: null, expired: false, errorKind: null }
+const UNAUTHENTICATED = { status: 'unauthenticated', user: null, expired: false, errorKind: null }
+const EXPIRED = { ...UNAUTHENTICATED, expired: true }
+const authenticated = (user) => ({ status: 'authenticated', user, expired: false, errorKind: null })
+const failed = (error) => ({
+  status: 'error',
+  user: null,
+  expired: false,
+  // 判定できなかった理由。network 以外（server や想定外の例外）は server として扱う
+  errorKind: error instanceof AuthError && error.kind === 'network' ? 'network' : 'server',
+})
 
-// ログイン中のときだけセッション切れにする（未ログイン・判定中の 401 は無視）
+// ログイン中のときだけセッション切れにする（未ログイン・判定中・エラー中の 401 は無視）
 const expireIfAuthenticated = (prev) => (prev.status === 'authenticated' ? EXPIRED : prev)
 
 function AuthProvider({ children }) {
-  const [state, setState] = useState({ status: 'loading', user: null, expired: false })
+  const [state, setState] = useState(LOADING)
+  // 増やすと下の effect が再実行され、/me を呼び直す
+  const [attempt, setAttempt] = useState(0)
 
-  // 起動時に Cookie からログイン状態を復元する
+  // 起動時（と再試行時）に Cookie からログイン状態を復元する
   useEffect(() => {
     let ignore = false
 
@@ -29,14 +41,34 @@ function AuthProvider({ children }) {
     }
 
     fetchCurrentUser()
-      .then((user) => settle(user ? { status: 'authenticated', user, expired: false } : UNAUTHENTICATED))
-      // 通信エラー等で判定できない場合は未ログインとして扱う（ログイン画面で再試行できる）
-      .catch(() => settle(UNAUTHENTICATED))
+      .then((user) => settle(user ? authenticated(user) : UNAUTHENTICATED))
+      // 通信エラー等で判定できない場合は、未ログインと区別してエラー状態にする（再試行できる）
+      .catch((error) => settle(failed(error)))
 
     return () => {
       ignore = true
     }
-  }, [])
+  }, [attempt])
+
+  const retry = () => {
+    setState(LOADING)
+    setAttempt((prev) => prev + 1)
+  }
+
+  // エラー中は、通信が回復したら自動で再試行する
+  useEffect(() => {
+    if (state.status !== 'error') {
+      return
+    }
+    const handleOnline = () => {
+      setState(LOADING)
+      setAttempt((prev) => prev + 1)
+    }
+    window.addEventListener('online', handleOnline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+    }
+  }, [state.status])
 
   // どの API でも 401 が返ったらセッション切れとして扱う
   useEffect(() => {
@@ -73,7 +105,7 @@ function AuthProvider({ children }) {
 
   const login = async (credentials) => {
     const user = await loginRequest(credentials)
-    setState({ status: 'authenticated', user, expired: false })
+    setState(authenticated(user))
     return user
   }
 
@@ -83,7 +115,7 @@ function AuthProvider({ children }) {
     setState(UNAUTHENTICATED)
   }
 
-  return <AuthContext value={{ ...state, login, logout }}>{children}</AuthContext>
+  return <AuthContext value={{ ...state, login, logout, retry }}>{children}</AuthContext>
 }
 
 export default AuthProvider

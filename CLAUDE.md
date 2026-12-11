@@ -50,6 +50,9 @@ src/
     GuestOnly.jsx     # 未ログイン専用ルート（ログイン中なら from か /window-size へ）
   components/
     LoadingScreen.jsx # 「読み込み中…」表示（ログイン状態の判定中に使う）
+    SessionErrorScreen.jsx   # ログイン状態を判定できなかったときのエラー表示と「再試行」
+    SessionErrorScreen.css
+    SessionErrorScreen.test.jsx
     Layout.jsx        # 全ページ共通の枠（Header + <Outlet>）。ヘッダー下の領域で中央寄せ
     Layout.css
     Header.jsx        # ヘッダーのナビゲーション（ログイン状態で出し分け、ログアウトボタン）
@@ -101,6 +104,7 @@ public/               # そのまま配信される静的ファイル
 **開発中の API の切り替え**
 - 既定：`npm run dev` で [dev/mockApi.js](dev/mockApi.js) のモックが応答する。テスト用アカウントは `user@example.com` / `password123`。login は 500ms、me は 300ms 遅延させている。
 - モックのセッションは Cookie `session=mock-session.<有効期限ミリ秒>` で表し、既定 30 分で切れる。`MOCK_SESSION_TTL_SECONDS=30 npm run dev`（または `.env.local`）で短くでき、セッション切れの動作確認に使える。
+- `MOCK_ME_FAILURES=2 npm run dev` で、起動後最初の N 回の `/me` が `500` になる（判定エラー画面の確認用）。開発時は StrictMode で `/me` が 2 回呼ばれるので、エラー画面を出すには 2 以上にする。
 - モックのパスワード再設定：`user@example.com` で申請すると、メールの代わりに**開発サーバーのターミナルに再設定リンクが出る**（`[mock-api] パスワード再設定リンク…`）。トークンは 1 回限り・30 分有効。再設定したパスワードはモックのログインに反映され、開発サーバーを再起動すると `password123` に戻る。
 - 本物の API：`.env.local` に `API_PROXY_TARGET=http://localhost:8080` のように書くと、モックの代わりに `/api` をそこへ転送する。`VITE_` 接頭辞を付けないのはクライアントに公開しないため。
 - `npm run preview` にはモックも転送もないので `/api` は 404 になる。
@@ -108,15 +112,18 @@ public/               # そのまま配信される静的ファイル
 
 ## ログイン状態
 
-- [src/auth/AuthProvider.jsx](src/auth/AuthProvider.jsx) が状態を持ち、コンポーネントは `useAuth()` で `{ status, user, expired, login, logout }` を受け取る。`status` は `'loading' | 'authenticated' | 'unauthenticated'`。`expired` はセッション切れで未ログインになったとき `true`（再ログイン・ログアウトで `false`）。
-- 起動時に `/api/auth/me` を呼んで状態を復元する（リロードしてもログインが保たれる）。`/me` が通信エラー等で失敗したら未ログインとして扱う。
+- [src/auth/AuthProvider.jsx](src/auth/AuthProvider.jsx) が状態を持ち、コンポーネントは `useAuth()` で `{ status, user, expired, errorKind, login, logout, retry }` を受け取る。`status` は `'loading' | 'authenticated' | 'unauthenticated' | 'error'`。`expired` はセッション切れで未ログインになったとき `true`（再ログイン・ログアウトで `false`）。
+- 起動時に `/api/auth/me` を呼んで状態を復元する（リロードしてもログインが保たれる）。
+- **`/me` が通信エラー等で失敗したら `status: 'error'` にする**（未ログイン扱いにすると、ログイン中の人まで一時的な通信エラーでログイン画面に出てしまうため）。理由は `errorKind`（`'network' | 'server'`、想定外の例外は `server`）。`RequireAuth` / `GuestOnly` が `SessionErrorScreen` を出し、「再試行」で `retry()` を呼ぶ。`retry()` は `loading` に戻して `/me` を呼び直す（内部では試行回数の state を増やして effect を再実行）。
+- `error` 中はブラウザの `online` イベントで自動的に再試行する（リスナーは `error` 中だけ登録）。
+- `status` で分岐するコンポーネントを書くときは `'error'` も想定する（ヘッダーは `loading` と同様に右側を出さない）。
 - `/me` の応答より先に `login()` / `logout()` が完了した場合は、そちらの結果を優先する（`loading` のときだけ `/me` の結果を反映）。
 - **ログイン状態を変える API は、`src/api/` を直接呼ばず `useAuth()` の `login()` / `logout()` を使う**（Context の状態が更新されないため）。
 - `logout()` が失敗したらサーバー側のセッションが残っているので、状態は `authenticated` のままにしてエラーを投げる。
 
 ### セッション切れの検知
 
-- **API の 401**：`apiFetch()` が 401 を通知すると、ログイン中なら `unauthenticated` + `expired: true` にする。未ログイン・判定中の 401 は無視する。
+- **API の 401**：`apiFetch()` が 401 を通知すると、ログイン中なら `unauthenticated` + `expired: true` にする。未ログイン・判定中・判定エラー中の 401 は無視する。
 - **タブ復帰時の再確認**：ログイン中に `visibilitychange` でタブが表示状態に戻ったら `/me` を呼び、`null` なら期限切れにする。通信エラーでは状態を変えない。リスナーはログイン中だけ登録する。
 - 再確認中にログアウト→再ログインした場合など、古い再確認の結果は無視する（effect のクリーンアップで `ignore` を立てる）。
 - 期限切れになると `RequireAuth` が `/login` へ送り（`from` 付き）、`LoginPage` が「セッションの有効期限が切れました。もう一度ログインしてください」を `role="status"` で表示する。再ログインすると元のページに戻る。
@@ -124,14 +131,14 @@ public/               # そのまま配信される静的ファイル
 
 ## ルーティング
 
-| パス | 未ログイン | ログイン中 | 判定中 |
-|---|---|---|---|
-| `/` | `/login` へリダイレクト | → `/login` → `/window-size` | — |
-| `/login`（`GuestOnly`） | `LoginPage` | `from`（なければ `/window-size`）へリダイレクト | 読み込み中… |
-| `/forgot-password`（`GuestOnly`） | `ForgotPasswordPage` | `/window-size` へリダイレクト | 読み込み中… |
-| `/reset-password`（ガードなし） | `ResetPasswordPage` | `ResetPasswordPage` | `ResetPasswordPage` |
-| `/window-size`（`RequireAuth`） | `/login` へリダイレクト（`state.from` に元の URL） | `WindowSizePage` | 読み込み中… |
-| `*` | `NotFoundPage` | `NotFoundPage` | `NotFoundPage` |
+| パス | 未ログイン | ログイン中 | 判定中 | 判定エラー |
+|---|---|---|---|---|
+| `/` | `/login` へリダイレクト | → `/login` → `/window-size` | — | → `/login` |
+| `/login`（`GuestOnly`） | `LoginPage` | `from`（なければ `/window-size`）へリダイレクト | 読み込み中… | エラー＋再試行 |
+| `/forgot-password`（`GuestOnly`） | `ForgotPasswordPage` | `/window-size` へリダイレクト | 読み込み中… | エラー＋再試行 |
+| `/reset-password`（ガードなし） | `ResetPasswordPage` | `ResetPasswordPage` | `ResetPasswordPage` | `ResetPasswordPage` |
+| `/window-size`（`RequireAuth`） | `/login` へリダイレクト（`state.from` に元の URL） | `WindowSizePage` | 読み込み中… | エラー＋再試行 |
+| `*` | `NotFoundPage` | `NotFoundPage` | `NotFoundPage` | `NotFoundPage` |
 
 - `/reset-password` はメールのリンクから開くので、ログイン中でも表示する。成功したら `navigate('/login', { replace: true, state: { passwordReset: true } })` し、`LoginPage` が `location.state.passwordReset` を見て変更完了の案内を出す。
 
@@ -182,7 +189,7 @@ public/               # そのまま配信される静的ファイル
 
 - 認証 API は**仮仕様**。バックエンドが用意できたら仕様を突き合わせる。
 - タブを開いたまま操作しない間のセッション切れは、次にタブへ戻るか API を呼ぶまで検知しない（ポーリングなし）。
-- `/me` の失敗（通信エラー等）は未ログイン扱いで、専用のエラー表示はない。
+- 判定エラーからの自動再試行は `online` イベントのみ（間隔を空けた再試行はしない）。タブ復帰時の再確認が通信エラーになった場合は状態を変えない。
 - パスワード再設定：実際のメール送信・申請回数の制限はバックエンド側の担当（モックはターミナル出力のみ）。パスワード強度は 8 文字以上かだけ見ている。再設定後の自動ログインはしない。
 
 ## 作業の進め方

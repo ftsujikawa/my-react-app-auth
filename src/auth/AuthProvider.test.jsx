@@ -23,11 +23,15 @@ function Consumer() {
       <p>状態: {auth.status}</p>
       <p>ユーザー: {auth.user?.email ?? 'なし'}</p>
       <p>期限切れ: {String(auth.expired)}</p>
+      <p>判定エラー: {auth.errorKind ?? 'なし'}</p>
       <button type="button" onClick={() => auth.login(CREDENTIALS).catch((e) => setError(e.kind))}>
         login
       </button>
       <button type="button" onClick={() => auth.logout().catch((e) => setError(e.kind))}>
         logout
+      </button>
+      <button type="button" onClick={auth.retry}>
+        retry
       </button>
       {error && <p>エラー: {error}</p>}
     </div>
@@ -97,11 +101,25 @@ describe('AuthProvider', () => {
       expect(screen.getByText('ユーザー: なし')).toBeInTheDocument()
     })
 
-    it('/me が失敗したら unauthenticated として扱う', async () => {
-      fetchCurrentUser.mockRejectedValue(new AuthError('network', 'x'))
+    it.each([
+      ['通信エラー', () => new AuthError('network', 'x'), 'network'],
+      ['サーバーエラー', () => new AuthError('server', 'x'), 'server'],
+      ['想定外の例外', () => new Error('unexpected'), 'server'],
+    ])('/me が%sなら、未ログインと区別して error になり、理由を errorKind に持つ', async (_label, makeError, kind) => {
+      fetchCurrentUser.mockRejectedValue(makeError())
       setup()
 
-      expect(await screen.findByText('状態: unauthenticated')).toBeInTheDocument()
+      expect(await screen.findByText('状態: error')).toBeInTheDocument()
+      expect(screen.getByText(`判定エラー: ${kind}`)).toBeInTheDocument()
+      expect(screen.getByText('ユーザー: なし')).toBeInTheDocument()
+    })
+
+    it('正常に判定できたときは errorKind は null', async () => {
+      fetchCurrentUser.mockResolvedValue(USER)
+      setup()
+
+      await screen.findByText('状態: authenticated')
+      expect(screen.getByText('判定エラー: なし')).toBeInTheDocument()
     })
 
     it('/me の応答より先に login() が完了したら、login() の結果を優先する', async () => {
@@ -172,6 +190,104 @@ describe('AuthProvider', () => {
 
       expect(await screen.findByText('エラー: server')).toBeInTheDocument()
       expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+    })
+  })
+
+  describe('判定エラーからの再試行', () => {
+    it('retry() で loading になって /me を呼び直し、成功すれば authenticated になる', async () => {
+      const second = deferred()
+      fetchCurrentUser
+        .mockRejectedValueOnce(new AuthError('network', 'x'))
+        .mockReturnValueOnce(second.promise)
+      const { user } = setup()
+      await screen.findByText('状態: error')
+
+      await user.click(screen.getByRole('button', { name: 'retry' }))
+
+      expect(screen.getByText('状態: loading')).toBeInTheDocument()
+      expect(screen.getByText('判定エラー: なし')).toBeInTheDocument()
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(2)
+
+      await act(async () => {
+        second.resolve(USER)
+      })
+      expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+    })
+
+    it('再試行で未ログインと分かれば unauthenticated になる', async () => {
+      fetchCurrentUser.mockRejectedValueOnce(new AuthError('server', 'x')).mockResolvedValueOnce(null)
+      const { user } = setup()
+      await screen.findByText('状態: error')
+
+      await user.click(screen.getByRole('button', { name: 'retry' }))
+
+      expect(await screen.findByText('状態: unauthenticated')).toBeInTheDocument()
+    })
+
+    it('再試行もまた失敗したら、その理由で error に戻る', async () => {
+      fetchCurrentUser
+        .mockRejectedValueOnce(new AuthError('network', 'x'))
+        .mockRejectedValueOnce(new AuthError('server', 'x'))
+      const { user } = setup()
+      await screen.findByText('判定エラー: network')
+
+      await user.click(screen.getByRole('button', { name: 'retry' }))
+
+      expect(await screen.findByText('判定エラー: server')).toBeInTheDocument()
+      expect(screen.getByText('状態: error')).toBeInTheDocument()
+    })
+
+    it('エラー中に online イベントが来たら自動で再試行する', async () => {
+      fetchCurrentUser.mockRejectedValueOnce(new AuthError('network', 'x')).mockResolvedValueOnce(USER)
+      setup()
+      await screen.findByText('状態: error')
+
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+      })
+
+      expect(await screen.findByText('状態: authenticated')).toBeInTheDocument()
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([
+      ['ログイン中', USER, '状態: authenticated'],
+      ['未ログイン', null, '状態: unauthenticated'],
+    ])('%sのときは online イベントで /me を呼ばない', async (_label, me, text) => {
+      fetchCurrentUser.mockResolvedValue(me)
+      setup()
+      await screen.findByText(text)
+
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+      })
+
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(1)
+    })
+
+    it('エラーから回復した後は online イベントで /me を呼ばない（リスナーを解除している）', async () => {
+      fetchCurrentUser.mockRejectedValueOnce(new AuthError('network', 'x')).mockResolvedValue(USER)
+      const { user } = setup()
+      await screen.findByText('状態: error')
+      await user.click(screen.getByRole('button', { name: 'retry' }))
+      await screen.findByText('状態: authenticated')
+
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+      })
+
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(2)
+    })
+
+    it('エラー中に 401 を受け取っても期限切れにはしない', async () => {
+      fetchCurrentUser.mockRejectedValue(new AuthError('network', 'x'))
+      setup()
+      await screen.findByText('状態: error')
+
+      await receive401()
+
+      expect(screen.getByText('状態: error')).toBeInTheDocument()
+      expect(screen.getByText('期限切れ: false')).toBeInTheDocument()
     })
   })
 

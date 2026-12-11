@@ -1,0 +1,30 @@
+.session-error {
+  --session-error-color: #cf222e;
+  --session-error-border: #d0d7de;
+
+  box-sizing: border-box;
+  /* 親（.layout__content）が flex で中央寄せするため内容幅に縮む。画面幅基準で幅を決める */
+  width: min(400px, calc(100vw - 32px));
+  padding: 16px 0;
+  text-align: center;
+}
+
+.session-error__message {
+  margin: 0 0 16px;
+  color: var(--session-error-color);
+  font-size: 0.95rem;
+  /* 日本語を文節で折り返し、行の長さを揃える（未対応ブラウザでは通常の折り返し） */
+  word-break: auto-phrase;
+  text-wrap: balance;
+}
+
+.session-error__retry {
+  border: 1px solid var(--session-error-border);
+}
+
+@media (prefers-color-scheme: dark) {
+  .session-error {
+    --session-error-color: #ff7b72;
+    --session-error-border: #3d444d;
+  }
+}

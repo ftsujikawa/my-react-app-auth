@@ -47,12 +47,15 @@ describe('Header', () => {
   })
 
   describe('ログイン状態による出し分け', () => {
-    it('判定中はアプリ名以外のリンクもログアウトボタンも出さない', () => {
-      const { nav } = renderAt('/login', { status: 'loading' })
+    it.each(['loading', 'error'])(
+      '%s のときはアプリ名以外のリンクもログアウトボタンも出さない',
+      (status) => {
+        const { nav } = renderAt('/login', { status })
 
-      expect(nav.getAllByRole('link')).toHaveLength(1)
-      expect(screen.queryByRole('button', { name: 'ログアウト' })).not.toBeInTheDocument()
-    })
+        expect(nav.getAllByRole('link')).toHaveLength(1)
+        expect(screen.queryByRole('button', { name: 'ログアウト' })).not.toBeInTheDocument()
+      },
+    )
 
     it('未ログインなら「ログイン」リンクだけを出す', () => {
       const { nav } = renderAt('/login', unauthenticated)

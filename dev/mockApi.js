@@ -107,13 +107,20 @@ async function handleLogin(req, res, context) {
   )
 }
 
-async function handleMe(req, res) {
+async function handleMe(req, res, context) {
   if (req.method !== 'GET') {
     sendMethodNotAllowed(res, 'GET')
     return
   }
 
   await delay(ME_DELAY_MS)
+
+  // 動作確認用：最初の N 回はサーバーエラーにする（MOCK_ME_FAILURES）
+  if (context.meFailuresLeft > 0) {
+    context.meFailuresLeft -= 1
+    sendJson(res, 500, { message: 'Mock failure' })
+    return
+  }
 
   if (!hasValidSession(req)) {
     sendJson(res, 401, { message: 'Not authenticated' })
@@ -199,13 +206,15 @@ const routes = {
 
 /**
  * Vite プラグイン：開発サーバーに認証 API のモックを生やす
- * @param {{ sessionTtlSeconds?: number }} [options]
+ * @param {{ sessionTtlSeconds?: number, meFailures?: number }} [options]
  *   sessionTtlSeconds: セッションの有効期限（秒）。既定 30 分。セッション切れの確認用に短くできる
+ *   meFailures: 起動後、最初の N 回の /me を 500 にする。ログイン状態の判定エラーの確認用
  */
-export function mockApi({ sessionTtlSeconds = DEFAULT_SESSION_TTL_SECONDS } = {}) {
+export function mockApi({ sessionTtlSeconds = DEFAULT_SESSION_TTL_SECONDS, meFailures = 0 } = {}) {
   // 開発サーバーが動いている間だけ保持する状態
   const context = {
     sessionTtlSeconds,
+    meFailuresLeft: meFailures,
     password: MOCK_PASSWORD,
     resetTokens: new Map(), // token -> 有効期限（ミリ秒）
     server: null,
