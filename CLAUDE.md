@@ -22,7 +22,7 @@ npm test          # Vitest（ウォッチモード）
 npm run test:run  # Vitest を 1 回だけ実行
 ```
 
-変更後は `npm run lint` と `npm run test:run` を通すこと。`main` への push と PR では GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）が Node 22 / 24 で `npm ci` → lint → テスト → ビルドを実行する。ビルド確認で作った `dist/` は gitignore 済み。
+変更後は `npm run lint` と `npm run test:run` を通すこと。`main` への push と PR では GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）が Node 22 / 24 で `npm ci` → lint → テスト → ビルドを実行する。依存パッケージと Actions の更新は Dependabot（[.github/dependabot.yml](.github/dependabot.yml)、毎週月曜 9:00 JST）が PR を作る。npm のマイナー・パッチは本番用・開発用ごとにまとめ、メジャーは個別 PR。脆弱性アラートとセキュリティ更新も有効。ビルド確認で作った `dist/` は gitignore 済み。
 
 ## ディレクトリ構成
 

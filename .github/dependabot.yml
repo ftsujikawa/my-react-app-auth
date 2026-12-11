@@ -1,0 +1,37 @@
+version: 2
+updates:
+  # npm パッケージ
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Tokyo
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
+      prefix-development: deps-dev
+    # マイナー・パッチ更新は本番用・開発用ごとに 1 つの PR にまとめる。
+    # メジャー更新は互換性が崩れることがあるので、パッケージごとに個別の PR にする。
+    groups:
+      production-minor-patch:
+        dependency-type: production
+        update-types: [minor, patch]
+      development-minor-patch:
+        dependency-type: development
+        update-types: [minor, patch]
+
+  # GitHub Actions（.github/workflows/*.yml の uses:）
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Tokyo
+    commit-message:
+      prefix: ci
+    groups:
+      github-actions:
+        patterns: ['*']
