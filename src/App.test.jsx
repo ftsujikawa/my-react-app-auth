@@ -20,8 +20,8 @@ describe('WindowSize', () => {
 
     resizeTo(800, 600)
 
-    expect(screen.getByText(/幅: 800px/)).toBeInTheDocument()
-    expect(screen.getByText(/高さ: 600px/)).toBeInTheDocument()
+    expect(screen.getByText('ウィンドウの幅: 800px')).toBeInTheDocument()
+    expect(screen.getByText('ウィンドウの高さ: 600px')).toBeInTheDocument()
   })
 
   it('アンマウント時に登録したのと同じ resize リスナーを解除する', () => {

@@ -19,8 +19,8 @@ const WindowSize = () => {
 
   return (
     <div>
-      <p>ウィンドの幅: {width}px</p>
-      <p>ウィンドの高さ: {height}px</p>
+      <p>ウィンドウの幅: {width}px</p>
+      <p>ウィンドウの高さ: {height}px</p>
     </div>
   )
 };
