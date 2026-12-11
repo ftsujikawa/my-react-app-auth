@@ -1,28 +1,18 @@
-import { useState, useEffect } from 'react';
+import { Navigate, Route, Routes } from 'react-router'
+import LoginPage from './pages/LoginPage.jsx'
+import WindowSizePage from './pages/WindowSizePage.jsx'
+import NotFoundPage from './pages/NotFoundPage.jsx'
 
-const WindowSize = () => {
-  const [width, setWidth] = useState(window.innerWidth);
-  const [height, setHeight] = useState(window.innerHeight);
-
-  useEffect(() => {
-    const handleResize = () => {
-      setWidth(window.innerWidth);
-      setHeight(window.innerHeight);
-    };
-
-    window.addEventListener("resize", handleResize);
-
-    return () => {
-      window.removeEventListener("resize", handleResize);
-    };
-  }, []);
-
+// Router 本体（BrowserRouter）は main.jsx 側に置く。テストでは MemoryRouter に差し替える。
+function App() {
   return (
-    <div>
-      <p>ウィンドウの幅: {width}px</p>
-      <p>ウィンドウの高さ: {height}px</p>
-    </div>
+    <Routes>
+      <Route path="/" element={<Navigate to="/login" replace />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/window-size" element={<WindowSizePage />} />
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
   )
-};
+}
 
-export default WindowSize;
+export default App

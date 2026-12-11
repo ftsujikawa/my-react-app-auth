@@ -1,38 +1,45 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, act } from '@testing-library/react'
-import WindowSize from './App.jsx'
+import { describe, it, expect } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import App from './App.jsx'
 
-function resizeTo(width, height) {
-  act(() => {
-    window.innerWidth = width
-    window.innerHeight = height
-    window.dispatchEvent(new Event('resize'))
-  })
+function renderAt(path) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  )
 }
 
-describe('WindowSize', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
+describe('App のルーティング', () => {
+  it('/ はログイン画面にリダイレクトされる', () => {
+    renderAt('/')
+
+    expect(screen.getByRole('heading', { name: 'ログイン' })).toBeInTheDocument()
   })
 
-  it('リサイズすると幅と高さの表示が更新される', () => {
-    render(<WindowSize />)
+  it('/login でログイン画面が表示される', () => {
+    renderAt('/login')
 
-    resizeTo(800, 600)
-
-    expect(screen.getByText('ウィンドウの幅: 800px')).toBeInTheDocument()
-    expect(screen.getByText('ウィンドウの高さ: 600px')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'ログイン' })).toBeInTheDocument()
   })
 
-  it('アンマウント時に登録したのと同じ resize リスナーを解除する', () => {
-    const addSpy = vi.spyOn(window, 'addEventListener')
-    const removeSpy = vi.spyOn(window, 'removeEventListener')
+  it('/window-size でウィンドウサイズが表示される', () => {
+    renderAt('/window-size')
 
-    const { unmount } = render(<WindowSize />)
-    const handler = addSpy.mock.calls.find(([type]) => type === 'resize')[1]
+    expect(screen.getByText(/^ウィンドウの幅: \d+px$/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'ログイン' })).not.toBeInTheDocument()
+  })
 
-    unmount()
+  it('存在しないパスでは 404 ページが表示され、ログイン画面に戻れる', async () => {
+    const user = userEvent.setup()
+    renderAt('/no-such-page')
 
-    expect(removeSpy).toHaveBeenCalledWith('resize', handler)
+    expect(screen.getByRole('heading', { name: 'ページが見つかりません' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'ログイン画面へ戻る' }))
+
+    expect(screen.getByRole('heading', { name: 'ログイン' })).toBeInTheDocument()
   })
 })

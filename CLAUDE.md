@@ -7,6 +7,7 @@ Vite + React の学習用アプリ。JavaScript（JSX）のみで、TypeScript �
 - React 19（`react-dom/client` の `createRoot`、`<StrictMode>` あり）
 - Vite 7 + `@vitejs/plugin-react`
 - **React Compiler 有効**（`babel-plugin-react-compiler`、[vite.config.js](vite.config.js)）
+- React Router 7（`react-router` パッケージ、宣言的モード：`<BrowserRouter>` + `<Routes>`）
 - ESLint 9（flat config、[eslint.config.js](eslint.config.js)）
 - テスト：Vitest 5 + jsdom + Testing Library（react / jest-dom / user-event）
 
@@ -28,8 +29,9 @@ npm run test:run  # Vitest を 1 回だけ実行
 ```
 index.html            # エントリー HTML（#root に /src/main.jsx を読み込む）
 src/
-  main.jsx            # ルート描画。現在は <LoginPage /> を表示
-  App.jsx             # WindowSize コンポーネント（現在は main.jsx から未使用）
+  main.jsx            # ルート描画。<BrowserRouter> で <App /> を包む
+  App.jsx             # ルート定義（<Routes>）。Router 本体は持たない
+  App.test.jsx        # ルーティングのテスト（MemoryRouter を使用）
   App.css             # 未使用（テンプレート由来）
   index.css           # グローバルスタイル（body は display:flex で中央寄せ）
   setupTests.js       # Vitest のセットアップ（jest-dom matcher と cleanup）
@@ -37,10 +39,27 @@ src/
     LoginPage.jsx     # ログイン画面（UI とクライアント側バリデーションのみ）
     LoginPage.css     # ログイン画面専用スタイル
     LoginPage.test.jsx
+    WindowSizePage.jsx       # ウィンドウサイズ表示（コンポーネント名は WindowSize）
+    WindowSizePage.test.jsx
+    NotFoundPage.jsx  # 404 ページ
 public/               # そのまま配信される静的ファイル
 ```
 
 画面単位のコンポーネントは `src/pages/` に置き、CSS とテストを同じディレクトリに並べる。
+
+## ルーティング
+
+| パス | 画面 |
+|---|---|
+| `/` | `/login` へリダイレクト（`<Navigate replace>`） |
+| `/login` | `LoginPage` |
+| `/window-size` | `WindowSizePage` |
+| `*` | `NotFoundPage` |
+
+- 画面を追加したら [src/App.jsx](src/App.jsx) にルートを足し、[src/App.test.jsx](src/App.test.jsx) にテストを追加する。
+- `react-router-dom` ではなく `react-router` から import する（v7 では統合済み）。
+- 画面内のリンクは `<a href>` ではなく `<Link to>` を使う。
+- 本番配信時は、未知のパスにも `index.html` を返すようサーバーを設定する必要がある（dev / preview は対応済み）。
 
 ## コーディング規約
 
@@ -66,7 +85,7 @@ public/               # そのまま配信される静的ファイル
 ## 現状と未対応事項
 
 - ログイン画面は **API 未連携**。`LoginPage.jsx` の `handleSubmit` 内の TODO に API 呼び出しを実装する予定。
-- ルーティングは未導入。`main.jsx` で表示するコンポーネントを直接切り替えている。
+- 画面間のナビゲーション（ヘッダー等）、ログイン必須ルートの保護は未実装。
 
 ## 作業の進め方
 
