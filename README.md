@@ -1,5 +1,7 @@
 # my-react-app-auth
 
+[![CI](https://github.com/ftsujikawa/my-react-app-auth/actions/workflows/ci.yml/badge.svg)](https://github.com/ftsujikawa/my-react-app-auth/actions/workflows/ci.yml)
+
 React 19 + Vite で作った、ログインまわりの画面とクライアント側の認証処理の学習用アプリです。
 バックエンドはまだ無く、開発サーバーに組み込んだ**モック API** で動きます。
 

@@ -22,7 +22,7 @@ npm test          # Vitest（ウォッチモード）
 npm run test:run  # Vitest を 1 回だけ実行
 ```
 
-変更後は `npm run lint` と `npm run test:run` を通すこと。ビルド確認で作った `dist/` は gitignore 済み。
+変更後は `npm run lint` と `npm run test:run` を通すこと。`main` への push と PR では GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）が Node 22 / 24 で `npm ci` → lint → テスト → ビルドを実行する。ビルド確認で作った `dist/` は gitignore 済み。
 
 ## ディレクトリ構成
 
