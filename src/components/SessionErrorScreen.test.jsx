@@ -1,14 +1,24 @@
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AuthContext } from '../auth/AuthContext.js'
 import SessionErrorScreen from './SessionErrorScreen.jsx'
 
-function renderWith(errorKind) {
+function renderWith({ errorKind = 'network', nextRetryAt = null } = {}) {
   const retry = vi.fn()
   render(
     <AuthContext
-      value={{ status: 'error', user: null, expired: false, errorKind, retry, login: vi.fn(), logout: vi.fn() }}
+      value={{
+        status: 'error',
+        user: null,
+        expired: false,
+        errorKind,
+        nextRetryAt,
+        autoRetries: 0,
+        retry,
+        login: vi.fn(),
+        logout: vi.fn(),
+      }}
     >
       <SessionErrorScreen />
     </AuthContext>,
@@ -26,17 +36,65 @@ describe('SessionErrorScreen', () => {
     // 想定外の値でも何かしらのメッセージを出す
     ['unknown', 'ログイン状態を確認できませんでした。時間をおいて、もう一度お試しください'],
   ])('errorKind=%s のメッセージを alert で出す', (errorKind, message) => {
-    renderWith(errorKind)
+    renderWith({ errorKind })
 
     expect(screen.getByRole('alert')).toHaveTextContent(message)
   })
 
   it('「再試行」ボタンで retry() を呼ぶ', async () => {
     const user = userEvent.setup()
-    const { retry } = renderWith('network')
+    const { retry } = renderWith()
 
     await user.click(screen.getByRole('button', { name: '再試行' }))
 
     expect(retry).toHaveBeenCalledTimes(1)
+  })
+
+  describe('自動再試行の表示', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('次の自動再試行までの秒数を 1 秒ごとに減らして表示する', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(10_000)
+      renderWith({ nextRetryAt: 14_000 })
+
+      expect(screen.getByText('4秒後に自動で再試行します')).toBeInTheDocument()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000)
+      })
+      expect(screen.getByText('3秒後に自動で再試行します')).toBeInTheDocument()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      // 時刻を過ぎてもマイナスにはしない
+      expect(screen.getByText('0秒後に自動で再試行します')).toBeInTheDocument()
+    })
+
+    it('端数は切り上げて表示する', () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(10_000)
+      renderWith({ nextRetryAt: 11_500 })
+
+      expect(screen.getByText('2秒後に自動で再試行します')).toBeInTheDocument()
+    })
+
+    it('カウントダウンは alert の外に置く（毎秒読み上げさせない）', () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(0)
+      renderWith({ nextRetryAt: 2000 })
+
+      expect(screen.getByRole('alert')).not.toHaveTextContent('自動で再試行')
+    })
+
+    it('自動再試行をやめた後（nextRetryAt が null）は停止した旨を出す', () => {
+      renderWith({ nextRetryAt: null })
+
+      expect(screen.getByText('自動での再試行を停止しました')).toBeInTheDocument()
+      expect(screen.queryByText(/秒後に自動で再試行します/)).not.toBeInTheDocument()
+    })
   })
 })

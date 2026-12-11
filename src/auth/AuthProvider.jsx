@@ -7,24 +7,32 @@ import {
 } from '../api/auth.js'
 import { setUnauthorizedHandler } from '../api/client.js'
 import { AuthContext } from './AuthContext.js'
+import { AUTO_RETRY_DELAYS_MS } from './autoRetry.js'
 
-const LOADING = { status: 'loading', user: null, expired: false, errorKind: null }
-const UNAUTHENTICATED = { status: 'unauthenticated', user: null, expired: false, errorKind: null }
+// autoRetries: 判定エラーが続いている間に自動再試行した回数（判定に成功したら 0 に戻る）
+// nextRetryAt: 次の自動再試行の時刻（ミリ秒）。自動再試行しない・やめたときは null
+const BASE = { user: null, expired: false, errorKind: null, autoRetries: 0, nextRetryAt: null }
+const loading = (autoRetries = 0) => ({ ...BASE, status: 'loading', autoRetries })
+const UNAUTHENTICATED = { ...BASE, status: 'unauthenticated' }
 const EXPIRED = { ...UNAUTHENTICATED, expired: true }
-const authenticated = (user) => ({ status: 'authenticated', user, expired: false, errorKind: null })
-const failed = (error) => ({
-  status: 'error',
-  user: null,
-  expired: false,
-  // 判定できなかった理由。network 以外（server や想定外の例外）は server として扱う
-  errorKind: error instanceof AuthError && error.kind === 'network' ? 'network' : 'server',
-})
+const authenticated = (user) => ({ ...BASE, status: 'authenticated', user })
+const failed = (error, autoRetries, now) => {
+  const delay = AUTO_RETRY_DELAYS_MS[autoRetries]
+  return {
+    ...BASE,
+    status: 'error',
+    // 判定できなかった理由。network 以外（server や想定外の例外）は server として扱う
+    errorKind: error instanceof AuthError && error.kind === 'network' ? 'network' : 'server',
+    autoRetries,
+    nextRetryAt: delay === undefined ? null : now + delay,
+  }
+}
 
 // ログイン中のときだけセッション切れにする（未ログイン・判定中・エラー中の 401 は無視）
 const expireIfAuthenticated = (prev) => (prev.status === 'authenticated' ? EXPIRED : prev)
 
 function AuthProvider({ children }) {
-  const [state, setState] = useState(LOADING)
+  const [state, setState] = useState(() => loading())
   // 増やすと下の effect が再実行され、/me を呼び直す
   const [attempt, setAttempt] = useState(0)
 
@@ -32,36 +40,53 @@ function AuthProvider({ children }) {
   useEffect(() => {
     let ignore = false
 
-    const settle = (next) => {
-      if (ignore) {
-        return
+    // /me の応答より先に login() / logout() が完了していたら、そちらを優先する（loading のときだけ反映）
+    const settle = (toNext) => {
+      if (!ignore) {
+        setState((prev) => (prev.status === 'loading' ? toNext(prev) : prev))
       }
-      // /me の応答より先に login() / logout() が完了していたら、そちらを優先する
-      setState((prev) => (prev.status === 'loading' ? next : prev))
     }
 
     fetchCurrentUser()
-      .then((user) => settle(user ? authenticated(user) : UNAUTHENTICATED))
+      .then((user) => settle(() => (user ? authenticated(user) : UNAUTHENTICATED)))
       // 通信エラー等で判定できない場合は、未ログインと区別してエラー状態にする（再試行できる）
-      .catch((error) => settle(failed(error)))
+      .catch((error) => {
+        const now = Date.now()
+        settle((prev) => failed(error, prev.autoRetries, now))
+      })
 
     return () => {
       ignore = true
     }
   }, [attempt])
 
+  // 手動の再試行（「再試行」ボタン・online イベント）。自動再試行の回数も数え直す
   const retry = () => {
-    setState(LOADING)
+    setState(loading())
     setAttempt((prev) => prev + 1)
   }
 
-  // エラー中は、通信が回復したら自動で再試行する
+  // エラー中は、待ち時間を延ばしながら自動で再試行する（回数を使い切ったら nextRetryAt が null になり止まる）
+  useEffect(() => {
+    if (state.status !== 'error' || state.nextRetryAt === null) {
+      return
+    }
+    const timer = setTimeout(() => {
+      setState((prev) => (prev.status === 'error' ? loading(prev.autoRetries + 1) : prev))
+      setAttempt((prev) => prev + 1)
+    }, state.nextRetryAt - Date.now())
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [state.status, state.nextRetryAt])
+
+  // エラー中は、通信が回復したらすぐに再試行する
   useEffect(() => {
     if (state.status !== 'error') {
       return
     }
     const handleOnline = () => {
-      setState(LOADING)
+      setState(loading())
       setAttempt((prev) => prev + 1)
     }
     window.addEventListener('online', handleOnline)

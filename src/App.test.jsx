@@ -277,6 +277,28 @@ describe('App', () => {
       expect(screen.queryByRole('button', { name: '再試行' })).not.toBeInTheDocument()
     })
 
+    it('待っていれば自動で再試行され、判定できたら本来の画面に進む', async () => {
+      vi.useFakeTimers()
+      try {
+        renderAt('/window-size', { currentUser: USER, meError: networkError() })
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0)
+        })
+        expect(screen.getByRole('alert')).toHaveTextContent(NETWORK_MESSAGE)
+        expect(screen.getByText('2秒後に自動で再試行します')).toBeInTheDocument()
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2000)
+        })
+
+        expect(screen.getByText(WINDOW_SIZE_TEXT)).toBeInTheDocument()
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(fetchCurrentUser).toHaveBeenCalledTimes(2)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('ヘッダーにはログインリンクもログアウトボタンも出さない', async () => {
       renderAt('/window-size', { meError: networkError() })
       await screen.findByRole('alert')

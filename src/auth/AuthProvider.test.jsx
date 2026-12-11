@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useState } from 'react'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AuthError, fetchCurrentUser, login, logout } from '../api/auth.js'
 import { apiFetch } from '../api/client.js'
 import { useAuth } from './AuthContext.js'
 import AuthProvider from './AuthProvider.jsx'
+import { AUTO_RETRY_DELAYS_MS } from './autoRetry.js'
 
 vi.mock('../api/auth.js', async (importOriginal) => {
   const actual = await importOriginal()
@@ -24,6 +25,7 @@ function Consumer() {
       <p>ユーザー: {auth.user?.email ?? 'なし'}</p>
       <p>期限切れ: {String(auth.expired)}</p>
       <p>判定エラー: {auth.errorKind ?? 'なし'}</p>
+      <p>次の自動再試行: {auth.nextRetryAt ?? 'なし'}</p>
       <button type="button" onClick={() => auth.login(CREDENTIALS).catch((e) => setError(e.kind))}>
         login
       </button>
@@ -190,6 +192,141 @@ describe('AuthProvider', () => {
 
       expect(await screen.findByText('エラー: server')).toBeInTheDocument()
       expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+    })
+  })
+
+  describe('判定エラーの自動再試行', () => {
+    // 時刻 0 から始まる偽のタイマー・時計で、待ち時間を正確に進める。
+    // findBy* は偽のタイマー下では待てないので、act + advanceTimersByTimeAsync で進めて getBy* で確認する
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.setSystemTime(0)
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    const advance = (ms) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms)
+      })
+    const settle = () => advance(0)
+    const renderProvider = () =>
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>,
+      )
+
+    it('待ち時間を 2, 4, 8, 16, 30 秒と延ばしながら再試行し、5 回で止める', async () => {
+      expect(AUTO_RETRY_DELAYS_MS).toEqual([2000, 4000, 8000, 16000, 30000])
+      fetchCurrentUser.mockRejectedValue(new AuthError('network', 'x'))
+      renderProvider()
+      await settle()
+
+      expect(screen.getByText('状態: error')).toBeInTheDocument()
+      let elapsed = 0
+      for (const [index, delay] of AUTO_RETRY_DELAYS_MS.entries()) {
+        expect(screen.getByText(`次の自動再試行: ${elapsed + delay}`)).toBeInTheDocument()
+        await advance(delay - 1)
+        expect(fetchCurrentUser).toHaveBeenCalledTimes(index + 1)
+        await advance(1)
+        expect(fetchCurrentUser).toHaveBeenCalledTimes(index + 2)
+        elapsed += delay
+      }
+
+      expect(screen.getByText('状態: error')).toBeInTheDocument()
+      expect(screen.getByText('次の自動再試行: なし')).toBeInTheDocument()
+      await advance(10 * 60 * 1000)
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(1 + AUTO_RETRY_DELAYS_MS.length)
+    })
+
+    it('自動再試行で判定できたら止まり、次のエラーでは待ち時間が 2 秒からやり直しになる', async () => {
+      fetchCurrentUser
+        .mockRejectedValueOnce(new AuthError('network', 'x'))
+        .mockRejectedValueOnce(new AuthError('network', 'x'))
+        .mockResolvedValueOnce(null)
+      renderProvider()
+      await settle()
+      await advance(2000)
+      await advance(4000)
+
+      expect(screen.getByText('状態: unauthenticated')).toBeInTheDocument()
+      expect(screen.getByText('次の自動再試行: なし')).toBeInTheDocument()
+      await advance(60 * 1000)
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(3)
+    })
+
+    it('止まった後に「再試行」すると、回数を数え直して 2 秒後から自動再試行する', async () => {
+      fetchCurrentUser.mockRejectedValue(new AuthError('server', 'x'))
+      renderProvider()
+      await settle()
+      for (const delay of AUTO_RETRY_DELAYS_MS) {
+        await advance(delay)
+      }
+      expect(screen.getByText('次の自動再試行: なし')).toBeInTheDocument()
+      const calls = fetchCurrentUser.mock.calls.length
+      const retriedAt = Date.now()
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'retry' }))
+      })
+      await settle()
+
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(calls + 1)
+      expect(screen.getByText(`次の自動再試行: ${retriedAt + 2000}`)).toBeInTheDocument()
+    })
+
+    it('待っている間に online イベントが来たらすぐ再試行し、回数を数え直す（古いタイマーは消える）', async () => {
+      fetchCurrentUser.mockRejectedValue(new AuthError('network', 'x'))
+      renderProvider()
+      await settle()
+      await advance(2000) // 1 回目の自動再試行（t=2000）も失敗 → 次は t=6000 の予定
+      expect(screen.getByText('次の自動再試行: 6000')).toBeInTheDocument()
+
+      await advance(1000) // t=3000
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+      })
+      await settle()
+
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(3)
+      expect(screen.getByText('次の自動再試行: 5000')).toBeInTheDocument()
+      await advance(1999) // t=4999
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(3)
+      await advance(1) // t=5000
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(4)
+      await advance(1000) // t=6000：古い予定では呼ばない
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(4)
+    })
+
+    it('待っている間にログインしたら、予定していた自動再試行は行わない', async () => {
+      fetchCurrentUser.mockRejectedValue(new AuthError('network', 'x'))
+      login.mockResolvedValue(USER)
+      renderProvider()
+      await settle()
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'login' }))
+      })
+      await settle()
+      expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+
+      await advance(60 * 1000)
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(1)
+      expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+    })
+
+    it('アンマウントしたら、予定していた自動再試行は行わない', async () => {
+      fetchCurrentUser.mockRejectedValue(new AuthError('network', 'x'))
+      const { unmount } = renderProvider()
+      await settle()
+
+      unmount()
+      await advance(60 * 1000)
+
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(1)
     })
   })
 

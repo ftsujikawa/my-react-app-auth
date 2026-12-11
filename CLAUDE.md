@@ -46,11 +46,12 @@ src/
     AuthContext.js    # Context と useAuth()（.jsx から分離：react-refresh のルールのため）
     AuthProvider.jsx  # ログイン状態の管理。起動時に /me で復元、login() / logout()、セッション切れ検知
     AuthProvider.test.jsx
+    autoRetry.js      # 判定エラー時の自動再試行の待ち時間（AUTO_RETRY_DELAYS_MS）
     RequireAuth.jsx   # ログイン必須ルート（未ログインなら /login へ、from 付き）
     GuestOnly.jsx     # 未ログイン専用ルート（ログイン中なら from か /window-size へ）
   components/
     LoadingScreen.jsx # 「読み込み中…」表示（ログイン状態の判定中に使う）
-    SessionErrorScreen.jsx   # ログイン状態を判定できなかったときのエラー表示と「再試行」
+    SessionErrorScreen.jsx   # ログイン状態を判定できなかったときのエラー表示、自動再試行のカウントダウン、「再試行」
     SessionErrorScreen.css
     SessionErrorScreen.test.jsx
     Layout.jsx        # 全ページ共通の枠（Header + <Outlet>）。ヘッダー下の領域で中央寄せ
@@ -104,7 +105,7 @@ public/               # そのまま配信される静的ファイル
 **開発中の API の切り替え**
 - 既定：`npm run dev` で [dev/mockApi.js](dev/mockApi.js) のモックが応答する。テスト用アカウントは `user@example.com` / `password123`。login は 500ms、me は 300ms 遅延させている。
 - モックのセッションは Cookie `session=mock-session.<有効期限ミリ秒>` で表し、既定 30 分で切れる。`MOCK_SESSION_TTL_SECONDS=30 npm run dev`（または `.env.local`）で短くでき、セッション切れの動作確認に使える。
-- `MOCK_ME_FAILURES=2 npm run dev` で、起動後最初の N 回の `/me` が `500` になる（判定エラー画面の確認用）。開発時は StrictMode で `/me` が 2 回呼ばれるので、エラー画面を出すには 2 以上にする。
+- `MOCK_ME_FAILURES=2 npm run dev` で、起動後最初の N 回の `/me` が `500` になる（判定エラー画面の確認用）。開発時は StrictMode で `/me` が 2 回呼ばれるので、エラー画面を出すには 2 以上にする。例：`4` なら自動再試行 2 回目（約 6 秒後）で回復、`7` 以上なら自動再試行を使い切って停止表示になる。
 - モックのパスワード再設定：`user@example.com` で申請すると、メールの代わりに**開発サーバーのターミナルに再設定リンクが出る**（`[mock-api] パスワード再設定リンク…`）。トークンは 1 回限り・30 分有効。再設定したパスワードはモックのログインに反映され、開発サーバーを再起動すると `password123` に戻る。
 - 本物の API：`.env.local` に `API_PROXY_TARGET=http://localhost:8080` のように書くと、モックの代わりに `/api` をそこへ転送する。`VITE_` 接頭辞を付けないのはクライアントに公開しないため。
 - `npm run preview` にはモックも転送もないので `/api` は 404 になる。
@@ -112,10 +113,14 @@ public/               # そのまま配信される静的ファイル
 
 ## ログイン状態
 
-- [src/auth/AuthProvider.jsx](src/auth/AuthProvider.jsx) が状態を持ち、コンポーネントは `useAuth()` で `{ status, user, expired, errorKind, login, logout, retry }` を受け取る。`status` は `'loading' | 'authenticated' | 'unauthenticated' | 'error'`。`expired` はセッション切れで未ログインになったとき `true`（再ログイン・ログアウトで `false`）。
+- [src/auth/AuthProvider.jsx](src/auth/AuthProvider.jsx) が状態を持ち、コンポーネントは `useAuth()` で `{ status, user, expired, errorKind, nextRetryAt, login, logout, retry }` を受け取る（`autoRetries` も入っているが内部用）。`status` は `'loading' | 'authenticated' | 'unauthenticated' | 'error'`。`expired` はセッション切れで未ログインになったとき `true`（再ログイン・ログアウトで `false`）。
 - 起動時に `/api/auth/me` を呼んで状態を復元する（リロードしてもログインが保たれる）。
 - **`/me` が通信エラー等で失敗したら `status: 'error'` にする**（未ログイン扱いにすると、ログイン中の人まで一時的な通信エラーでログイン画面に出てしまうため）。理由は `errorKind`（`'network' | 'server'`、想定外の例外は `server`）。`RequireAuth` / `GuestOnly` が `SessionErrorScreen` を出し、「再試行」で `retry()` を呼ぶ。`retry()` は `loading` に戻して `/me` を呼び直す（内部では試行回数の state を増やして effect を再実行）。
-- `error` 中はブラウザの `online` イベントで自動的に再試行する（リスナーは `error` 中だけ登録）。
+- **自動再試行**：`error` 中は [src/auth/autoRetry.js](src/auth/autoRetry.js) の `AUTO_RETRY_DELAYS_MS`（2, 4, 8, 16, 30 秒）の間隔で `/me` を呼び直し、5 回失敗したら止める（`nextRetryAt: null`）。判定に成功したら回数は 0 に戻る。jitter は入れていない（1 タブからの再試行なので不要と判断）。
+  - 回数（`autoRetries`）と次の時刻（`nextRetryAt`）はログイン状態と同じ state オブジェクトに持ち、`loading` を経由して引き継ぐ（別 state にすると `/me` の effect の依存が絡み、回数リセットだけで再取得が走るため）。
+  - タイマーは `status` と `nextRetryAt` に依存する effect で張り、変わったら必ず `clearTimeout` する。
+- 手動の再試行（「再試行」ボタン）とブラウザの `online` イベントは、すぐに `/me` を呼び、自動再試行の回数を数え直す（`online` のリスナーは `error` 中だけ登録）。
+- `SessionErrorScreen` は `nextRetryAt` から残り秒数を 1 秒ごとに表示する（切り上げ、0 未満にしない）。カウントダウンは `role="alert"` の外に置き、毎秒読み上げさせない。止まった後は「自動での再試行を停止しました」。
 - `status` で分岐するコンポーネントを書くときは `'error'` も想定する（ヘッダーは `loading` と同様に右側を出さない）。
 - `/me` の応答より先に `login()` / `logout()` が完了した場合は、そちらの結果を優先する（`loading` のときだけ `/me` の結果を反映）。
 - **ログイン状態を変える API は、`src/api/` を直接呼ばず `useAuth()` の `login()` / `logout()` を使う**（Context の状態が更新されないため）。
@@ -179,6 +184,8 @@ public/               # そのまま配信される静的ファイル
   - API の 401 は、`fetch` を 401 を返すスタブにして本物の `apiFetch()` を `act` 内で呼んで再現する。
   - タブ復帰は `Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })` の後に `visibilitychange` を `act` 内で発火し、`afterEach` で `delete document.visibilityState` して戻す。
 - アンマウント後の state 更新は React が警告もエラーも出さないので、「解除漏れ」は副作用（API が呼ばれた回数など）で検証する。
+- タイマーのテスト（自動再試行・カウントダウン）：`vi.useFakeTimers()` + `vi.setSystemTime(0)` で時刻を固定し、`await act(async () => { await vi.advanceTimersByTimeAsync(ms) })` で進めて `getBy*` で確認する。偽のタイマー下では `findBy*` / `waitFor` が待てないので使わない。クリックは `userEvent` ではなく `act` 内の `fireEvent.click`。`afterEach` で `vi.useRealTimers()` に戻す。
+- テストを壊して確かめる（ミューテーション確認）ときは、Windows では `git stash` 等の後に作業ツリーの改行が CRLF になっていることがある。複数行を置換するときは `\r?\n` で書き、置換が実際に当たったか差分で確認する。
 - Vitest の globals は無効。`describe` / `it` / `expect` / `vi` は `vitest` から明示的に import する（ESLint の globals 設定を変えないため）。
 - 要素はロールやラベルで取得する（`getByRole`, `getByLabelText`）。`data-testid` やクラス名には頼らない。
 - ユーザー操作は `@testing-library/user-event` の `userEvent.setup()` を使う。
@@ -189,7 +196,7 @@ public/               # そのまま配信される静的ファイル
 
 - 認証 API は**仮仕様**。バックエンドが用意できたら仕様を突き合わせる。
 - タブを開いたまま操作しない間のセッション切れは、次にタブへ戻るか API を呼ぶまで検知しない（ポーリングなし）。
-- 判定エラーからの自動再試行は `online` イベントのみ（間隔を空けた再試行はしない）。タブ復帰時の再確認が通信エラーになった場合は状態を変えない。
+- 判定エラーの自動再試行は約 1 分（5 回）で止まる。それ以降は手動か `online` イベントでのみ再開する。タブ復帰時の再確認が通信エラーになった場合は状態を変えない。
 - パスワード再設定：実際のメール送信・申請回数の制限はバックエンド側の担当（モックはターミナル出力のみ）。パスワード強度は 8 文字以上かだけ見ている。再設定後の自動ログインはしない。
 
 ## 作業の進め方
