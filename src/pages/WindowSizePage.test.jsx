@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
-import WindowSize from './WindowSizePage.jsx'
+import WindowSizePage from './WindowSizePage.jsx'
 
 function resizeTo(width, height) {
   act(() => {
@@ -10,13 +10,13 @@ function resizeTo(width, height) {
   })
 }
 
-describe('WindowSize', () => {
+describe('WindowSizePage', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
   it('リサイズすると幅と高さの表示が更新される', () => {
-    render(<WindowSize />)
+    render(<WindowSizePage />)
 
     resizeTo(800, 600)
 
@@ -28,7 +28,7 @@ describe('WindowSize', () => {
     const addSpy = vi.spyOn(window, 'addEventListener')
     const removeSpy = vi.spyOn(window, 'removeEventListener')
 
-    const { unmount } = render(<WindowSize />)
+    const { unmount } = render(<WindowSizePage />)
     const handler = addSpy.mock.calls.find(([type]) => type === 'resize')[1]
 
     unmount()

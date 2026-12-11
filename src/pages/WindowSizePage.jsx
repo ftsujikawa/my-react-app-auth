@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 
-const WindowSize = () => {
+const WindowSizePage = () => {
   const [width, setWidth] = useState(window.innerWidth);
   const [height, setHeight] = useState(window.innerHeight);
 
@@ -25,4 +25,4 @@ const WindowSize = () => {
   )
 };
 
-export default WindowSize;
+export default WindowSizePage;

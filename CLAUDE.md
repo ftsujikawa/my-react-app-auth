@@ -39,7 +39,7 @@ src/
     LoginPage.jsx     # ログイン画面（UI とクライアント側バリデーションのみ）
     LoginPage.css     # ログイン画面専用スタイル
     LoginPage.test.jsx
-    WindowSizePage.jsx       # ウィンドウサイズ表示（コンポーネント名は WindowSize）
+    WindowSizePage.jsx       # ウィンドウサイズ表示
     WindowSizePage.test.jsx
     NotFoundPage.jsx  # 404 ページ
 public/               # そのまま配信される静的ファイル
