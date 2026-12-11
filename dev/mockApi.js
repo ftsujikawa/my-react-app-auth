@@ -4,9 +4,15 @@
 export const MOCK_USER = { id: 1, email: 'user@example.com' }
 export const MOCK_PASSWORD = 'password123'
 
-// 送信中表示を確認できるよう、少し遅らせて応答する
-const RESPONSE_DELAY_MS = 500
+const SESSION_COOKIE_NAME = 'session'
+const SESSION_TOKEN = 'mock-session-token'
 const REMEMBER_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
+
+// 送信中・読み込み中の表示を確認できるよう、少し遅らせて応答する
+const LOGIN_DELAY_MS = 500
+const ME_DELAY_MS = 300
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function readJson(req) {
   return new Promise((resolve, reject) => {
@@ -34,9 +40,18 @@ function sendJson(res, status, data, headers = {}) {
   res.end(JSON.stringify(data))
 }
 
+function sendMethodNotAllowed(res, allow) {
+  sendJson(res, 405, { message: 'Method Not Allowed' }, { Allow: allow })
+}
+
+function hasValidSession(req) {
+  const cookies = (req.headers.cookie ?? '').split(';').map((part) => part.trim())
+  return cookies.includes(`${SESSION_COOKIE_NAME}=${SESSION_TOKEN}`)
+}
+
 async function handleLogin(req, res) {
   if (req.method !== 'POST') {
-    sendJson(res, 405, { message: 'Method Not Allowed' }, { Allow: 'POST' })
+    sendMethodNotAllowed(res, 'POST')
     return
   }
 
@@ -48,7 +63,7 @@ async function handleLogin(req, res) {
     return
   }
 
-  await new Promise((resolve) => setTimeout(resolve, RESPONSE_DELAY_MS))
+  await delay(LOGIN_DELAY_MS)
 
   if (body.email !== MOCK_USER.email || body.password !== MOCK_PASSWORD) {
     sendJson(res, 401, { message: 'Invalid email or password' })
@@ -61,19 +76,58 @@ async function handleLogin(req, res) {
     res,
     200,
     { user: MOCK_USER },
-    { 'Set-Cookie': `session=mock-session-token; Path=/; HttpOnly; SameSite=Lax${maxAge}` },
+    {
+      'Set-Cookie': `${SESSION_COOKIE_NAME}=${SESSION_TOKEN}; Path=/; HttpOnly; SameSite=Lax${maxAge}`,
+    },
   )
 }
 
-/** Vite プラグイン：開発サーバーに /api/auth/login のモックを生やす */
+async function handleMe(req, res) {
+  if (req.method !== 'GET') {
+    sendMethodNotAllowed(res, 'GET')
+    return
+  }
+
+  await delay(ME_DELAY_MS)
+
+  if (!hasValidSession(req)) {
+    sendJson(res, 401, { message: 'Not authenticated' })
+    return
+  }
+  sendJson(res, 200, { user: MOCK_USER })
+}
+
+function handleLogout(req, res) {
+  if (req.method !== 'POST') {
+    sendMethodNotAllowed(res, 'POST')
+    return
+  }
+
+  res.statusCode = 204
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+  )
+  res.end()
+}
+
+const routes = {
+  '/api/auth/login': handleLogin,
+  '/api/auth/me': handleMe,
+  '/api/auth/logout': handleLogout,
+}
+
+/** Vite プラグイン：開発サーバーに認証 API のモックを生やす */
 export function mockApi() {
   return {
     name: 'mock-api',
     apply: 'serve',
     configureServer(server) {
-      server.middlewares.use('/api/auth/login', (req, res, next) => {
-        handleLogin(req, res).catch(next)
-      })
+      for (const [path, handler] of Object.entries(routes)) {
+        server.middlewares.use(path, (req, res, next) => {
+          Promise.resolve(handler(req, res)).catch(next)
+        })
+      }
     },
   }
 }

@@ -1,67 +1,181 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
+import { fetchCurrentUser, login, logout } from './api/auth.js'
+import AuthProvider from './auth/AuthProvider.jsx'
 import App from './App.jsx'
 
-function renderAt(path) {
-  return render(
-    <MemoryRouter initialEntries={[path]}>
-      <App />
-    </MemoryRouter>,
-  )
+vi.mock('./api/auth.js', async (importOriginal) => {
+  const actual = await importOriginal()
+  return { ...actual, fetchCurrentUser: vi.fn(), login: vi.fn(), logout: vi.fn() }
+})
+
+const USER = { id: 1, email: 'user@example.com' }
+const LOGIN_HEADING = { name: 'ログイン' }
+const WINDOW_SIZE_TEXT = /^ウィンドウの幅: \d+px$/
+
+function CurrentLocation() {
+  const { pathname, search } = useLocation()
+  return <p>現在の URL: {pathname + search}</p>
 }
 
-describe('App のルーティング', () => {
-  it('/ はログイン画面にリダイレクトされる', () => {
-    renderAt('/')
+/** currentUser: null なら未ログイン、オブジェクトならログイン中として起動する */
+function renderAt(path, { currentUser = null } = {}) {
+  fetchCurrentUser.mockResolvedValue(currentUser)
+  const user = userEvent.setup()
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <AuthProvider>
+        <App />
+        <CurrentLocation />
+      </AuthProvider>
+    </MemoryRouter>,
+  )
+  return { user }
+}
 
-    expect(screen.getByRole('heading', { name: 'ログイン' })).toBeInTheDocument()
+const getNav = () => within(screen.getByRole('navigation', { name: 'メインナビゲーション' }))
+
+async function submitLogin(user) {
+  await user.type(screen.getByLabelText('メールアドレス'), USER.email)
+  await user.type(screen.getByLabelText('パスワード'), 'password123')
+  await user.click(screen.getByRole('button', { name: 'ログイン' }))
+}
+
+describe('App', () => {
+  beforeEach(() => {
+    vi.mocked(fetchCurrentUser).mockReset()
+    vi.mocked(login).mockReset()
+    vi.mocked(logout).mockReset()
   })
 
-  it('/login でログイン画面が表示される', () => {
-    renderAt('/login')
-
-    expect(screen.getByRole('heading', { name: 'ログイン' })).toBeInTheDocument()
-  })
-
-  it('/window-size でウィンドウサイズが表示される', () => {
-    renderAt('/window-size')
-
-    expect(screen.getByText(/^ウィンドウの幅: \d+px$/)).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'ログイン' })).not.toBeInTheDocument()
-  })
-
-  it('存在しないパスでは 404 ページが表示され、ログイン画面に戻れる', async () => {
-    const user = userEvent.setup()
-    renderAt('/no-such-page')
-
-    expect(screen.getByRole('heading', { name: 'ページが見つかりません' })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('link', { name: 'ログイン画面へ戻る' }))
-
-    expect(screen.getByRole('heading', { name: 'ログイン' })).toBeInTheDocument()
-  })
-
-  it.each(['/', '/login', '/window-size', '/no-such-page'])(
-    '%s でもヘッダーのナビゲーションが表示される',
-    (path) => {
+  describe('未ログイン', () => {
+    it.each(['/', '/login'])('%s ではログイン画面が表示される', async (path) => {
       renderAt(path)
 
-      expect(screen.getByRole('navigation', { name: 'メインナビゲーション' })).toBeInTheDocument()
-    },
-  )
+      expect(await screen.findByRole('heading', LOGIN_HEADING)).toBeInTheDocument()
+      expect(screen.getByText('現在の URL: /login')).toBeInTheDocument()
+    })
 
-  it('ヘッダーのリンクでページを切り替えられる', async () => {
-    const user = userEvent.setup()
-    renderAt('/login')
-    const nav = within(screen.getByRole('navigation', { name: 'メインナビゲーション' }))
+    it('/window-size はログイン画面にリダイレクトされる', async () => {
+      renderAt('/window-size')
 
-    await user.click(nav.getByRole('link', { name: 'ウィンドウサイズ' }))
-    expect(screen.getByText(/^ウィンドウの幅: \d+px$/)).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'ログイン' })).not.toBeInTheDocument()
+      expect(await screen.findByRole('heading', LOGIN_HEADING)).toBeInTheDocument()
+      expect(screen.getByText('現在の URL: /login')).toBeInTheDocument()
+      expect(screen.queryByText(WINDOW_SIZE_TEXT)).not.toBeInTheDocument()
+    })
 
-    await user.click(nav.getByRole('link', { name: 'ログイン' }))
-    expect(screen.getByRole('heading', { name: 'ログイン' })).toBeInTheDocument()
+    it('リダイレクトされた後にログインすると、元のページ（クエリ含む）に戻る', async () => {
+      login.mockResolvedValue(USER)
+      const { user } = renderAt('/window-size?from=bookmark')
+      await screen.findByRole('heading', LOGIN_HEADING)
+
+      await submitLogin(user)
+
+      expect(await screen.findByText(WINDOW_SIZE_TEXT)).toBeInTheDocument()
+      expect(screen.getByText('現在の URL: /window-size?from=bookmark')).toBeInTheDocument()
+    })
+
+    it('ログイン画面から直接ログインすると /window-size に移動する', async () => {
+      login.mockResolvedValue(USER)
+      const { user } = renderAt('/login')
+      await screen.findByRole('heading', LOGIN_HEADING)
+
+      await submitLogin(user)
+
+      expect(await screen.findByText(WINDOW_SIZE_TEXT)).toBeInTheDocument()
+      expect(screen.getByText('現在の URL: /window-size')).toBeInTheDocument()
+    })
+
+    it('ヘッダーには「ログイン」リンクだけが出る', async () => {
+      renderAt('/login')
+      await screen.findByRole('heading', LOGIN_HEADING)
+
+      expect(getNav().getByRole('link', { name: 'ログイン' })).toBeInTheDocument()
+      expect(getNav().queryByRole('link', { name: 'ウィンドウサイズ' })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('ログイン中', () => {
+    it('/window-size が表示される', async () => {
+      renderAt('/window-size', { currentUser: USER })
+
+      expect(await screen.findByText(WINDOW_SIZE_TEXT)).toBeInTheDocument()
+    })
+
+    it.each(['/', '/login'])('%s は /window-size にリダイレクトされる', async (path) => {
+      renderAt(path, { currentUser: USER })
+
+      expect(await screen.findByText(WINDOW_SIZE_TEXT)).toBeInTheDocument()
+      expect(screen.getByText('現在の URL: /window-size')).toBeInTheDocument()
+      expect(screen.queryByRole('heading', LOGIN_HEADING)).not.toBeInTheDocument()
+    })
+
+    it('ヘッダーにメールアドレスとログアウトボタンが出る', async () => {
+      renderAt('/window-size', { currentUser: USER })
+      await screen.findByText(WINDOW_SIZE_TEXT)
+
+      expect(getNav().getByText(USER.email)).toBeInTheDocument()
+      expect(getNav().getByRole('button', { name: 'ログアウト' })).toBeInTheDocument()
+      expect(getNav().queryByRole('link', { name: 'ログイン' })).not.toBeInTheDocument()
+    })
+
+    it('ログアウトするとログイン画面に移動し、/window-size には入れなくなる', async () => {
+      logout.mockResolvedValue(undefined)
+      const { user } = renderAt('/window-size', { currentUser: USER })
+      await screen.findByText(WINDOW_SIZE_TEXT)
+
+      await user.click(getNav().getByRole('button', { name: 'ログアウト' }))
+
+      expect(await screen.findByRole('heading', LOGIN_HEADING)).toBeInTheDocument()
+      expect(getNav().getByRole('link', { name: 'ログイン' })).toBeInTheDocument()
+      expect(getNav().queryByRole('button', { name: 'ログアウト' })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('判定中', () => {
+    it.each(['/login', '/window-size'])(
+      '%s では「読み込み中…」を出し、リダイレクトしない',
+      async (path) => {
+        fetchCurrentUser.mockReturnValue(new Promise(() => {}))
+        render(
+          <MemoryRouter initialEntries={[path]}>
+            <AuthProvider>
+              <App />
+              <CurrentLocation />
+            </AuthProvider>
+          </MemoryRouter>,
+        )
+
+        expect(screen.getByRole('status')).toHaveTextContent('読み込み中…')
+        expect(screen.getByText(`現在の URL: ${path}`)).toBeInTheDocument()
+        expect(screen.queryByRole('heading', LOGIN_HEADING)).not.toBeInTheDocument()
+        expect(screen.queryByText(WINDOW_SIZE_TEXT)).not.toBeInTheDocument()
+      },
+    )
+  })
+
+  describe('共通', () => {
+    it('存在しないパスでは 404 ページが表示され、ログイン画面に戻れる', async () => {
+      const { user } = renderAt('/no-such-page')
+
+      expect(screen.getByRole('heading', { name: 'ページが見つかりません' })).toBeInTheDocument()
+
+      await user.click(screen.getByRole('link', { name: 'ログイン画面へ戻る' }))
+
+      expect(await screen.findByRole('heading', LOGIN_HEADING)).toBeInTheDocument()
+    })
+
+    it.each(['/', '/login', '/window-size', '/no-such-page'])(
+      '%s でもヘッダーのナビゲーションが表示される',
+      async (path) => {
+        renderAt(path)
+
+        expect(getNav().getByRole('link', { name: 'my-react-app' })).toBeInTheDocument()
+        // 状態判定の完了を待ってから終える
+        expect(await getNav().findByRole('link', { name: 'ログイン' })).toBeInTheDocument()
+      },
+    )
   })
 })

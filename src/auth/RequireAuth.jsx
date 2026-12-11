@@ -1,0 +1,19 @@
+import { Navigate, Outlet, useLocation } from 'react-router'
+import LoadingScreen from '../components/LoadingScreen.jsx'
+import { useAuth } from './AuthContext.js'
+
+/** ログイン必須ルート。未ログインなら /login へ送り、ログイン後に元のページへ戻れるよう from を渡す */
+function RequireAuth() {
+  const { status } = useAuth()
+  const location = useLocation()
+
+  if (status === 'loading') {
+    return <LoadingScreen />
+  }
+  if (status === 'unauthenticated') {
+    return <Navigate to="/login" replace state={{ from: location }} />
+  }
+  return <Outlet />
+}
+
+export default RequireAuth

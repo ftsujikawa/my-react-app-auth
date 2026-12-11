@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
-import { AuthError, login } from '../api/auth.js'
+import { AuthError } from '../api/auth.js'
+import { useAuth } from '../auth/AuthContext.js'
 import './LoginPage.css'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PASSWORD_MIN_LENGTH = 8
-const REDIRECT_AFTER_LOGIN = '/window-size'
 
 const SERVER_ERROR_MESSAGES = {
   invalid_credentials: 'メールアドレスまたはパスワードが正しくありません',
@@ -36,8 +35,9 @@ function toServerErrorMessage(error) {
   return SERVER_ERROR_MESSAGES[kind] ?? SERVER_ERROR_MESSAGES.server
 }
 
+// GuestOnly ルートの下で使う。ログインに成功すると認証状態が変わり、GuestOnly が画面遷移させる。
 function LoginPage() {
-  const navigate = useNavigate()
+  const { login } = useAuth()
   const [values, setValues] = useState({ email: '', password: '', remember: false })
   const [errors, setErrors] = useState({})
   const [showPassword, setShowPassword] = useState(false)
@@ -74,7 +74,7 @@ function LoginPage() {
         password: values.password,
         remember: values.remember,
       })
-      navigate(REDIRECT_AFTER_LOGIN)
+      // 成功時はこのコンポーネントがアンマウントされるので、submitting は戻さない
     } catch (error) {
       setServerError(toServerErrorMessage(error))
       setSubmitting(false)

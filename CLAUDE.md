@@ -29,23 +29,30 @@ npm run test:run  # Vitest を 1 回だけ実行
 ```
 index.html            # エントリー HTML（#root に /src/main.jsx を読み込む）
 src/
-  main.jsx            # ルート描画。<BrowserRouter> で <App /> を包む
-  App.jsx             # ルート定義（<Routes>）。Router 本体は持たない
-  App.test.jsx        # ルーティングのテスト（MemoryRouter を使用）
+  main.jsx            # ルート描画。<BrowserRouter> → <AuthProvider> → <App />
+  App.jsx             # ルート定義（<Routes>）。Router と AuthProvider は持たない
+  App.test.jsx        # ルーティング・アクセス制御のテスト（MemoryRouter + AuthProvider、API はモック）
   App.css             # 未使用（テンプレート由来）
   index.css           # グローバルスタイル（色・フォント・ボタン等。レイアウトは持たない）
   setupTests.js       # Vitest のセットアップ（jest-dom matcher と cleanup）
   api/
-    auth.js           # 認証 API クライアント（login()、AuthError）
+    auth.js           # 認証 API クライアント（login() / fetchCurrentUser() / logout()、AuthError）
     auth.test.js
+  auth/
+    AuthContext.js    # Context と useAuth()（.jsx から分離：react-refresh のルールのため）
+    AuthProvider.jsx  # ログイン状態の管理。起動時に /me で復元、login() / logout() を提供
+    AuthProvider.test.jsx
+    RequireAuth.jsx   # ログイン必須ルート（未ログインなら /login へ、from 付き）
+    GuestOnly.jsx     # 未ログイン専用ルート（ログイン中なら from か /window-size へ）
   components/
+    LoadingScreen.jsx # 「読み込み中…」表示（ログイン状態の判定中に使う）
     Layout.jsx        # 全ページ共通の枠（Header + <Outlet>）。ヘッダー下の領域で中央寄せ
     Layout.css
-    Header.jsx        # ヘッダーのナビゲーション（NavLink）
+    Header.jsx        # ヘッダーのナビゲーション（ログイン状態で出し分け、ログアウトボタン）
     Header.css
     Header.test.jsx
   pages/
-    LoginPage.jsx     # ログイン画面（バリデーション → login() → 成功で /window-size へ）
+    LoginPage.jsx     # ログイン画面（バリデーション → useAuth().login()。遷移は GuestOnly が行う）
     LoginPage.css     # ログイン画面専用スタイル
     LoginPage.test.jsx
     WindowSizePage.jsx       # ウィンドウサイズ表示
@@ -56,7 +63,7 @@ dev/
 public/               # そのまま配信される静的ファイル
 ```
 
-画面単位のコンポーネントは `src/pages/`、複数画面で使う部品（レイアウト、ヘッダー等）は `src/components/`、API 呼び出しは `src/api/` に置き、CSS とテストを同じディレクトリに並べる。コンポーネントから `fetch` を直接呼ばない。
+画面単位のコンポーネントは `src/pages/`、複数画面で使う部品（レイアウト、ヘッダー等）は `src/components/`、API 呼び出しは `src/api/`、認証状態とルートガードは `src/auth/` に置き、CSS とテストを同じディレクトリに並べる。コンポーネントから `fetch` を直接呼ばない。
 
 ## API
 
@@ -64,31 +71,41 @@ public/               # そのまま配信される静的ファイル
 
 **仮仕様**（バックエンド未実装。確定したらここと `src/api/` / `dev/mockApi.js` を合わせて更新する）
 
-| | |
-|---|---|
-| リクエスト | `POST /api/auth/login`、JSON `{ email, password, remember }` |
-| 成功 | `200` `{ user: { id, email } }` + `Set-Cookie`（`remember: true` なら永続 Cookie） |
-| 認証失敗 | `401` `{ message }` |
+| エンドポイント | リクエスト | 成功 | 失敗 |
+|---|---|---|---|
+| `POST /api/auth/login` | JSON `{ email, password, remember }` | `200 { user: { id, email } }` + `Set-Cookie`（`remember: true` なら永続 Cookie） | 認証失敗は `401 { message }` |
+| `GET /api/auth/me` | （Cookie） | `200 { user }` | 未ログインは `401` |
+| `POST /api/auth/logout` | （Cookie） | `204`、Cookie を削除（`Max-Age=0`） | — |
 
-`login()` は失敗時に `AuthError` を投げ、`kind` が `invalid_credentials`（401）/ `network`（通信失敗）/ `server`（その他）のどれかになる。画面に出す文言への変換は `LoginPage` 側で行う。
+API 関数（`src/api/auth.js`）は失敗時に `AuthError` を投げ、`kind` が `invalid_credentials`（login の 401）/ `network`（通信失敗）/ `server`（その他）のどれかになる。`fetchCurrentUser()` は 401 を `null`（未ログイン）として返す。画面に出す文言への変換は画面側で行う。
 
 **開発中の API の切り替え**
-- 既定：`npm run dev` で [dev/mockApi.js](dev/mockApi.js) のモックが応答する。テスト用アカウントは `user@example.com` / `password123`（応答は 500ms 遅延）。
+- 既定：`npm run dev` で [dev/mockApi.js](dev/mockApi.js) のモックが応答する。テスト用アカウントは `user@example.com` / `password123`。login は 500ms、me は 300ms 遅延させている。モックは `session=mock-session-token` の Cookie の有無だけでログイン状態を判定する。
 - 本物の API：`.env.local` に `API_PROXY_TARGET=http://localhost:8080` のように書くと、モックの代わりに `/api` をそこへ転送する。`VITE_` 接頭辞を付けないのはクライアントに公開しないため。
 - `npm run preview` にはモックも転送もないので `/api` は 404 になる。
 - 本番では同一オリジンの `/api` に API がある前提。
 
+## ログイン状態
+
+- [src/auth/AuthProvider.jsx](src/auth/AuthProvider.jsx) が状態を持ち、コンポーネントは `useAuth()` で `{ status, user, login, logout }` を受け取る。`status` は `'loading' | 'authenticated' | 'unauthenticated'`。
+- 起動時に `/api/auth/me` を呼んで状態を復元する（リロードしてもログインが保たれる）。`/me` が通信エラー等で失敗したら未ログインとして扱う。
+- `/me` の応答より先に `login()` / `logout()` が完了した場合は、そちらの結果を優先する（`loading` のときだけ `/me` の結果を反映）。
+- **ログイン状態を変える API は、`src/api/` を直接呼ばず `useAuth()` の `login()` / `logout()` を使う**（Context の状態が更新されないため）。
+- `logout()` が失敗したらサーバー側のセッションが残っているので、状態は `authenticated` のままにしてエラーを投げる。
+
 ## ルーティング
 
-| パス | 画面 |
-|---|---|
-| `/` | `/login` へリダイレクト（`<Navigate replace>`） |
-| `/login` | `LoginPage` |
-| `/window-size` | `WindowSizePage` |
-| `*` | `NotFoundPage` |
+| パス | 未ログイン | ログイン中 | 判定中 |
+|---|---|---|---|
+| `/` | `/login` へリダイレクト | → `/login` → `/window-size` | — |
+| `/login`（`GuestOnly`） | `LoginPage` | `from`（なければ `/window-size`）へリダイレクト | 読み込み中… |
+| `/window-size`（`RequireAuth`） | `/login` へリダイレクト（`state.from` に元の URL） | `WindowSizePage` | 読み込み中… |
+| `*` | `NotFoundPage` | `NotFoundPage` | `NotFoundPage` |
 
 - 上記はすべてレイアウトルート（`<Route element={<Layout />}>`）の子で、どのページにもヘッダーが出る。
-- 画面を追加したら [src/App.jsx](src/App.jsx) にルートを足し、[src/App.test.jsx](src/App.test.jsx) にテストを追加する。ヘッダーに載せる場合は [src/components/Header.jsx](src/components/Header.jsx) にも `<NavLink>` を足す。
+- ログイン必須の画面は `<Route element={<RequireAuth />}>` の子に、未ログイン専用の画面は `<Route element={<GuestOnly />}>` の子に置く。
+- ログイン成功後の遷移は `GuestOnly` のリダイレクトだけで行う（`LoginPage` から `navigate()` しない。二重遷移を避けるため）。
+- 画面を追加したら [src/App.jsx](src/App.jsx) にルートを足し、[src/App.test.jsx](src/App.test.jsx) にテストを追加する。ヘッダーに載せる場合は [src/components/Header.jsx](src/components/Header.jsx) にも `<NavLink>` を足す（ログイン状態ごとに出し分けている点に注意）。
 - 各ページは自分で `<main>` を持つ。`Layout` 側では `<main>` を使わない（二重にしないため）。
 - ナビの現在地表示は `NavLink` が付ける `aria-current="page"` を CSS セレクタで使う。
 - `react-router-dom` ではなく `react-router` から import する（v7 では統合済み）。
@@ -112,6 +129,10 @@ public/               # そのまま配信される静的ファイル
 - テストファイルは対象と同じディレクトリに `*.test.jsx`（JSX を含まないものは `*.test.js`）で置く。
 - API クライアントのテストは `vi.stubGlobal('fetch', ...)` で fetch を差し替える。画面のテストでは `vi.mock('../api/auth.js', ...)` で API 関数ごと差し替え、通信には触れない。
 - `useNavigate` などルーターを使うコンポーネントは `MemoryRouter` で包んでテストする。
+- `useAuth()` を使うコンポーネントのテスト：
+  - 状態遷移も含めて確かめたいとき（画面・ルーティング）は、本物の `AuthProvider` で包み、`vi.mock` で `fetchCurrentUser` / `login` / `logout` を差し替える。起動時の判定が終わるまで画面が出ないので `findBy*` で待つ。
+  - 表示の出し分けだけを確かめたいとき（`Header` など）は、`<AuthContext value={...}>` で値を直接渡す。
+- Promise の解決で起きる state 更新を「起きないこと」で検証するときは、解決を `act(async () => ...)` で包んでから検証する（包まないと更新前の画面を見て誤って成功する）。
 - Vitest の globals は無効。`describe` / `it` / `expect` / `vi` は `vitest` から明示的に import する（ESLint の globals 設定を変えないため）。
 - 要素はロールやラベルで取得する（`getByRole`, `getByLabelText`）。`data-testid` やクラス名には頼らない。
 - ユーザー操作は `@testing-library/user-event` の `userEvent.setup()` を使う。
@@ -120,9 +141,9 @@ public/               # そのまま配信される静的ファイル
 
 ## 現状と未対応事項
 
-- ログイン API は**仮仕様**。バックエンドが用意できたら仕様を突き合わせる。
-- ログイン状態をアプリ全体で保持していない。Cookie 方式のためリロード後にログイン中か判定するには `/api/auth/me` のような API が必要。
-- ログイン必須ルートの保護、ログイン状態に応じたヘッダー表示の出し分け、ログアウトは未実装（上記が前提）。
+- 認証 API は**仮仕様**。バックエンドが用意できたら仕様を突き合わせる。
+- ログイン中のセッション切れは検知しない（`/me` 以外の API で 401 が返ったら自動ログアウトする等）。認証が必要な API を追加するときに対応する。
+- `/me` の失敗（通信エラー等）は未ログイン扱いで、専用のエラー表示はない。
 - 「パスワードをお忘れですか？」のリンク先は未実装（`href="#"`）。
 
 ## 作業の進め方
