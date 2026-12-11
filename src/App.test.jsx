@@ -48,10 +48,27 @@ function renderAt(path, { currentUser = null, meError } = {}) {
 
 const getNav = () => within(screen.getByRole('navigation', { name: 'メインナビゲーション' }))
 
+// 画面遷移の結合テストでは 1 文字ずつの入力（user.type）は不要で、App 全体の再描画が
+// 文字数ぶん走って遅くなる（負荷が高いとタイムアウトする）。貼り付けで一度に入力する。
+// 入力欄そのものの挙動は各画面のテストで user.type を使って確認している。
+async function fillIn(user, field, value) {
+  await user.click(field)
+  await user.paste(value)
+}
+
 async function submitLogin(user) {
-  await user.type(screen.getByLabelText('メールアドレス'), USER.email)
-  await user.type(screen.getByLabelText('パスワード'), 'password123')
+  await fillIn(user, screen.getByLabelText('メールアドレス'), USER.email)
+  await fillIn(user, screen.getByLabelText('パスワード'), 'password123')
   await user.click(screen.getByRole('button', { name: 'ログイン' }))
+}
+
+// イベントを発火する前に、保留中の useEffect（リスナー登録）を act で済ませる。
+// findBy* は描画を待つだけで effect までは待たないため、そのまま発火すると登録前に捨てられることがある。
+async function dispatchAfterEffects(target, type) {
+  await act(async () => {})
+  await act(async () => {
+    target.dispatchEvent(new Event(type))
+  })
 }
 
 describe('App', () => {
@@ -157,9 +174,7 @@ describe('App', () => {
       await screen.findByText(WINDOW_SIZE_TEXT)
 
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
-      await act(async () => {
-        document.dispatchEvent(new Event('visibilitychange'))
-      })
+      await dispatchAfterEffects(document, 'visibilitychange')
 
       expect(await screen.findByRole('heading', LOGIN_HEADING)).toBeInTheDocument()
       expect(screen.getByText('現在の URL: /login')).toBeInTheDocument()
@@ -190,7 +205,7 @@ describe('App', () => {
       expect(screen.getByRole('heading', { name: 'パスワードの再設定' })).toBeInTheDocument()
       expect(screen.getByText('現在の URL: /forgot-password')).toBeInTheDocument()
 
-      await user.type(screen.getByLabelText('メールアドレス'), USER.email)
+      await fillIn(user, screen.getByLabelText('メールアドレス'), USER.email)
       await user.click(screen.getByRole('button', { name: '再設定リンクを送信' }))
       await screen.findByRole('heading', { name: 'メールを確認してください' })
 
@@ -202,8 +217,8 @@ describe('App', () => {
       confirmPasswordReset.mockResolvedValue(undefined)
       const { user } = renderAt('/reset-password?token=abc')
 
-      await user.type(await screen.findByLabelText('新しいパスワード'), 'newpassword')
-      await user.type(screen.getByLabelText('新しいパスワード（確認）'), 'newpassword')
+      await fillIn(user, await screen.findByLabelText('新しいパスワード'), 'newpassword')
+      await fillIn(user, screen.getByLabelText('新しいパスワード（確認）'), 'newpassword')
       await user.click(screen.getByRole('button', { name: 'パスワードを変更' }))
 
       expect(await screen.findByRole('heading', LOGIN_HEADING)).toBeInTheDocument()

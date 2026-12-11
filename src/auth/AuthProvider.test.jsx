@@ -59,12 +59,20 @@ async function receive401() {
   vi.unstubAllGlobals()
 }
 
+// イベントを発火する前に、保留中の useEffect を act で済ませる。
+// findBy* は描画（DOM の変化）を待つだけで、その後に走る useEffect（リスナー登録）までは待たない。
+// そのまま発火すると、負荷が高いときに登録前のイベントが捨てられてテストが不安定になる。
+async function dispatchAfterEffects(target, type) {
+  await act(async () => {})
+  await act(async () => {
+    target.dispatchEvent(new Event(type))
+  })
+}
+
 // タブの表示状態を変えて visibilitychange を発火する
 async function changeVisibility(state) {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
-  await act(async () => {
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
+  await dispatchAfterEffects(document, 'visibilitychange')
 }
 
 function deferred() {
@@ -286,9 +294,7 @@ describe('AuthProvider', () => {
       expect(screen.getByText('次の自動再試行: 6000')).toBeInTheDocument()
 
       await advance(1000) // t=3000
-      await act(async () => {
-        window.dispatchEvent(new Event('online'))
-      })
+      await dispatchAfterEffects(window, 'online')
       await settle()
 
       expect(fetchCurrentUser).toHaveBeenCalledTimes(3)
@@ -379,9 +385,7 @@ describe('AuthProvider', () => {
       setup()
       await screen.findByText('状態: error')
 
-      await act(async () => {
-        window.dispatchEvent(new Event('online'))
-      })
+      await dispatchAfterEffects(window, 'online')
 
       expect(await screen.findByText('状態: authenticated')).toBeInTheDocument()
       expect(fetchCurrentUser).toHaveBeenCalledTimes(2)
@@ -395,9 +399,7 @@ describe('AuthProvider', () => {
       setup()
       await screen.findByText(text)
 
-      await act(async () => {
-        window.dispatchEvent(new Event('online'))
-      })
+      await dispatchAfterEffects(window, 'online')
 
       expect(fetchCurrentUser).toHaveBeenCalledTimes(1)
     })
@@ -409,9 +411,7 @@ describe('AuthProvider', () => {
       await user.click(screen.getByRole('button', { name: 'retry' }))
       await screen.findByText('状態: authenticated')
 
-      await act(async () => {
-        window.dispatchEvent(new Event('online'))
-      })
+      await dispatchAfterEffects(window, 'online')
 
       expect(fetchCurrentUser).toHaveBeenCalledTimes(2)
     })

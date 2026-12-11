@@ -182,7 +182,11 @@ public/               # そのまま配信される静的ファイル
 - Promise の解決で起きる state 更新を「起きないこと」で検証するときは、解決を `act(async () => ...)` で包んでから検証する（包まないと更新前の画面を見て誤って成功する）。
 - セッション切れのテスト：
   - API の 401 は、`fetch` を 401 を返すスタブにして本物の `apiFetch()` を `act` 内で呼んで再現する。
-  - タブ復帰は `Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })` の後に `visibilitychange` を `act` 内で発火し、`afterEach` で `delete document.visibilityState` して戻す。
+  - タブ復帰は `Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })` の後に `visibilitychange` を発火し（下の `dispatchAfterEffects` を使う）、`afterEach` で `delete document.visibilityState` して戻す。
+- **`findBy*` の直後に DOM イベント（`visibilitychange` / `online` など）を発火するときは、先に `await act(async () => {})` で保留中の `useEffect` を済ませる**（テスト内の `dispatchAfterEffects()`）。`findBy*` は描画を待つだけで、リスナーを登録する effect の実行までは待たないため、負荷が高いと登録前にイベントが捨てられて不安定になる（実際に 40 回中数回失敗していた）。`render()` 直後は `act` 内なので不要。
+- 画面遷移・アクセス制御の結合テスト（`App.test.jsx`）では、入力は `user.type()` ではなく `user.click()` + `user.paste()`（テスト内の `fillIn()`）を使う。1 文字ごとに App 全体が再描画され、負荷が高いと 5 秒のタイムアウトを超えるため。入力欄の挙動は各画面のテストで `user.type()` を使って確認する。
+- テストのタイムアウト（5 秒）は延ばさない。遅いテストは原因を直す。
+- 不安定さの確認は、全体テストを 4 並列 × 5 回（計 20 回）実行して失敗数を数える（1 回の実行では再現しにくい）。
 - アンマウント後の state 更新は React が警告もエラーも出さないので、「解除漏れ」は副作用（API が呼ばれた回数など）で検証する。
 - タイマーのテスト（自動再試行・カウントダウン）：`vi.useFakeTimers()` + `vi.setSystemTime(0)` で時刻を固定し、`await act(async () => { await vi.advanceTimersByTimeAsync(ms) })` で進めて `getBy*` で確認する。偽のタイマー下では `findBy*` / `waitFor` が待てないので使わない。クリックは `userEvent` ではなく `act` 内の `fireEvent.click`。`afterEach` で `vi.useRealTimers()` に戻す。
 - テストを壊して確かめる（ミューテーション確認）ときは、Windows では `git stash` 等の後に作業ツリーの改行が CRLF になっていることがある。複数行を置換するときは `\r?\n` で書き、置換が実際に当たったか差分で確認する。
