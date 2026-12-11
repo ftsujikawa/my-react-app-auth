@@ -70,7 +70,10 @@ describe('LoginPage', () => {
       expect(email).toHaveAttribute('type', 'email')
       expect(password).toHaveAttribute('type', 'password')
       expect(screen.getByRole('checkbox', { name: 'ログイン状態を保持する' })).not.toBeChecked()
-      expect(screen.getByRole('link', { name: 'パスワードをお忘れですか？' })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'パスワードをお忘れですか？' })).toHaveAttribute(
+        'href',
+        '/forgot-password',
+      )
       expect(submit).toBeEnabled()
     })
 
@@ -81,20 +84,32 @@ describe('LoginPage', () => {
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
     })
 
-    it('セッション切れで来た場合は案内を表示する', () => {
-      // 表示の出し分けだけを確認するため、Context の値を直接渡す
+    // 表示の出し分けだけを確認するため、Context の値と遷移元の state を直接渡す
+    function renderWith({ expired = false, locationState } = {}) {
       render(
         <AuthContext
-          value={{ status: 'unauthenticated', user: null, expired: true, login: vi.fn(), logout: vi.fn() }}
+          value={{ status: 'unauthenticated', user: null, expired, login: vi.fn(), logout: vi.fn() }}
         >
-          <MemoryRouter>
+          <MemoryRouter initialEntries={[{ pathname: '/login', state: locationState }]}>
             <LoginPage />
           </MemoryRouter>
         </AuthContext>,
       )
+    }
+
+    it('セッション切れで来た場合は案内を表示する', () => {
+      renderWith({ expired: true })
 
       expect(screen.getByRole('status')).toHaveTextContent(
         'セッションの有効期限が切れました。もう一度ログインしてください',
+      )
+    })
+
+    it('パスワード再設定から来た場合は変更完了の案内を表示する', () => {
+      renderWith({ locationState: { passwordReset: true } })
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'パスワードを変更しました。新しいパスワードでログインしてください',
       )
     })
   })

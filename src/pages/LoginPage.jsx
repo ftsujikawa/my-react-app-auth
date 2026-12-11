@@ -1,10 +1,9 @@
 import { useState } from 'react'
+import { Link, useLocation } from 'react-router'
 import { AuthError } from '../api/auth.js'
 import { useAuth } from '../auth/AuthContext.js'
+import { validateEmail, validatePassword } from '../lib/validation.js'
 import './LoginPage.css'
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const PASSWORD_MIN_LENGTH = 8
 
 const SERVER_ERROR_MESSAGES = {
   invalid_credentials: 'メールアドレスまたはパスワードが正しくありません',
@@ -14,19 +13,14 @@ const SERVER_ERROR_MESSAGES = {
 
 function validate({ email, password }) {
   const errors = {}
-
-  if (!email.trim()) {
-    errors.email = 'メールアドレスを入力してください'
-  } else if (!EMAIL_PATTERN.test(email.trim())) {
-    errors.email = 'メールアドレスの形式が正しくありません'
+  const emailError = validateEmail(email)
+  const passwordError = validatePassword(password)
+  if (emailError) {
+    errors.email = emailError
   }
-
-  if (!password) {
-    errors.password = 'パスワードを入力してください'
-  } else if (password.length < PASSWORD_MIN_LENGTH) {
-    errors.password = `パスワードは${PASSWORD_MIN_LENGTH}文字以上で入力してください`
+  if (passwordError) {
+    errors.password = passwordError
   }
-
   return errors
 }
 
@@ -38,6 +32,8 @@ function toServerErrorMessage(error) {
 // GuestOnly ルートの下で使う。ログインに成功すると認証状態が変わり、GuestOnly が画面遷移させる。
 function LoginPage() {
   const { login, expired } = useAuth()
+  // パスワード再設定画面から遷移してきた場合に true
+  const passwordReset = useLocation().state?.passwordReset === true
   const [values, setValues] = useState({ email: '', password: '', remember: false })
   const [errors, setErrors] = useState({})
   const [showPassword, setShowPassword] = useState(false)
@@ -90,6 +86,11 @@ function LoginPage() {
         {expired && (
           <p className="login__notice" role="status">
             セッションの有効期限が切れました。もう一度ログインしてください
+          </p>
+        )}
+        {passwordReset && (
+          <p className="login__notice" role="status">
+            パスワードを変更しました。新しいパスワードでログインしてください
           </p>
         )}
 
@@ -159,9 +160,9 @@ function LoginPage() {
             />
             ログイン状態を保持する
           </label>
-          <a href="#" className="login__link">
+          <Link to="/forgot-password" className="login__link">
             パスワードをお忘れですか？
-          </a>
+          </Link>
         </div>
 
         {serverError && (

@@ -3,6 +3,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import { fetchCurrentUser, login, logout } from './api/auth.js'
+import { confirmPasswordReset, requestPasswordReset } from './api/passwordReset.js'
 import AuthProvider from './auth/AuthProvider.jsx'
 import App from './App.jsx'
 
@@ -10,6 +11,10 @@ vi.mock('./api/auth.js', async (importOriginal) => {
   const actual = await importOriginal()
   return { ...actual, fetchCurrentUser: vi.fn(), login: vi.fn(), logout: vi.fn() }
 })
+vi.mock('./api/passwordReset.js', () => ({
+  requestPasswordReset: vi.fn(),
+  confirmPasswordReset: vi.fn(),
+}))
 
 const USER = { id: 1, email: 'user@example.com' }
 const LOGIN_HEADING = { name: 'ログイン' }
@@ -161,6 +166,61 @@ describe('App', () => {
 
       expect(await screen.findByText(WINDOW_SIZE_TEXT)).toBeInTheDocument()
       expect(screen.getByText('現在の URL: /window-size?tab=1')).toBeInTheDocument()
+    })
+  })
+
+  describe('パスワード再設定', () => {
+    beforeEach(() => {
+      vi.mocked(requestPasswordReset).mockReset()
+      vi.mocked(confirmPasswordReset).mockReset()
+    })
+
+    it('ログイン画面のリンクから申請画面へ行き、申請してログイン画面へ戻れる', async () => {
+      requestPasswordReset.mockResolvedValue(undefined)
+      const { user } = renderAt('/login')
+      await screen.findByRole('heading', LOGIN_HEADING)
+
+      await user.click(screen.getByRole('link', { name: 'パスワードをお忘れですか？' }))
+      expect(screen.getByRole('heading', { name: 'パスワードの再設定' })).toBeInTheDocument()
+      expect(screen.getByText('現在の URL: /forgot-password')).toBeInTheDocument()
+
+      await user.type(screen.getByLabelText('メールアドレス'), USER.email)
+      await user.click(screen.getByRole('button', { name: '再設定リンクを送信' }))
+      await screen.findByRole('heading', { name: 'メールを確認してください' })
+
+      await user.click(screen.getByRole('link', { name: 'ログイン画面へ戻る' }))
+      expect(screen.getByRole('heading', LOGIN_HEADING)).toBeInTheDocument()
+    })
+
+    it('メールのリンクから新しいパスワードを設定すると、ログイン画面で変更完了の案内が出る', async () => {
+      confirmPasswordReset.mockResolvedValue(undefined)
+      const { user } = renderAt('/reset-password?token=abc')
+
+      await user.type(await screen.findByLabelText('新しいパスワード'), 'newpassword')
+      await user.type(screen.getByLabelText('新しいパスワード（確認）'), 'newpassword')
+      await user.click(screen.getByRole('button', { name: 'パスワードを変更' }))
+
+      expect(await screen.findByRole('heading', LOGIN_HEADING)).toBeInTheDocument()
+      expect(screen.getByText('現在の URL: /login')).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'パスワードを変更しました。新しいパスワードでログインしてください',
+      )
+    })
+
+    it('ログイン中に /forgot-password を開くと /window-size にリダイレクトされる', async () => {
+      renderAt('/forgot-password', { currentUser: USER })
+
+      expect(await screen.findByText(WINDOW_SIZE_TEXT)).toBeInTheDocument()
+      expect(screen.getByText('現在の URL: /window-size')).toBeInTheDocument()
+    })
+
+    it('ログイン中でも /reset-password は表示される（メールのリンクから開くため）', async () => {
+      renderAt('/reset-password?token=abc', { currentUser: USER })
+      // 判定の完了を待つ（ヘッダーにログアウトボタンが出る）
+      await getNav().findByRole('button', { name: 'ログアウト' })
+
+      expect(screen.getByRole('heading', { name: '新しいパスワードの設定' })).toBeInTheDocument()
+      expect(screen.getByText('現在の URL: /reset-password?token=abc')).toBeInTheDocument()
     })
   })
 

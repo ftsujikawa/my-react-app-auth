@@ -40,6 +40,8 @@ src/
     client.test.js
     auth.js           # 認証 API（login() / fetchCurrentUser() / logout()）。AuthError を再 export
     auth.test.js
+    passwordReset.js  # パスワード再設定 API（requestPasswordReset() / confirmPasswordReset()）
+    passwordReset.test.js
   auth/
     AuthContext.js    # Context と useAuth()（.jsx から分離：react-refresh のルールのため）
     AuthProvider.jsx  # ログイン状態の管理。起動時に /me で復元、login() / logout()、セッション切れ検知
@@ -53,10 +55,18 @@ src/
     Header.jsx        # ヘッダーのナビゲーション（ログイン状態で出し分け、ログアウトボタン）
     Header.css
     Header.test.jsx
+  lib/
+    validation.js     # 入力チェック（validateEmail / validatePassword、PASSWORD_MIN_LENGTH）
+    validation.test.js
   pages/
     LoginPage.jsx     # ログイン画面（バリデーション → useAuth().login()。遷移は GuestOnly が行う）
     LoginPage.css     # ログイン画面専用スタイル
     LoginPage.test.jsx
+    ForgotPasswordPage.jsx   # パスワード再設定の申請（メールアドレス入力 → 送信完了の案内）
+    ForgotPasswordPage.test.jsx
+    ResetPasswordPage.jsx    # 新しいパスワードの設定（?token=...。成功で /login へ）
+    ResetPasswordPage.test.jsx
+    PasswordReset.css        # 上記 2 画面で共有するスタイル（.reset__*）
     WindowSizePage.jsx       # ウィンドウサイズ表示
     WindowSizePage.test.jsx
     NotFoundPage.jsx  # 404 ページ
@@ -65,7 +75,7 @@ dev/
 public/               # そのまま配信される静的ファイル
 ```
 
-画面単位のコンポーネントは `src/pages/`、複数画面で使う部品（レイアウト、ヘッダー等）は `src/components/`、API 呼び出しは `src/api/`、認証状態とルートガードは `src/auth/` に置き、CSS とテストを同じディレクトリに並べる。コンポーネントから `fetch` を直接呼ばない。**`src/api/` の関数も `fetch` ではなく `apiFetch()` を使う**（401 がセッション切れとして通知されるようにするため）。
+画面単位のコンポーネントは `src/pages/`、複数画面で使う部品（レイアウト、ヘッダー等）は `src/components/`、API 呼び出しは `src/api/`、認証状態とルートガードは `src/auth/`、React に依存しない共通処理（入力チェック等）は `src/lib/` に置き、CSS とテストを同じディレクトリに並べる。コンポーネントから `fetch` を直接呼ばない。**`src/api/` の関数も `fetch` ではなく `apiFetch()` を使う**（401 がセッション切れとして通知されるようにするため）。
 
 ## API
 
@@ -78,15 +88,19 @@ public/               # そのまま配信される静的ファイル
 | `POST /api/auth/login` | JSON `{ email, password, remember }` | `200 { user: { id, email } }` + `Set-Cookie`（`remember: true` なら永続 Cookie） | 認証失敗は `401 { message }` |
 | `GET /api/auth/me` | （Cookie） | `200 { user }` | 未ログインは `401` |
 | `POST /api/auth/logout` | （Cookie） | `204`、Cookie を削除（`Max-Age=0`） | — |
+| `POST /api/auth/password-reset/request` | JSON `{ email }` | アカウントの有無にかかわらず `202`（再設定リンクをメール送信） | `5xx` |
+| `POST /api/auth/password-reset/confirm` | JSON `{ token, password }` | `204` | トークンが無効・期限切れ・使用済みなら `400 { code: 'invalid_token' }` |
 
 - 認証が必要な API は、セッションが無い・期限切れなら `401` を返す前提。
-- API 関数は失敗時に `AuthError` を投げ、`kind` が `invalid_credentials`（login の 401）/ `network`（通信失敗）/ `server`（その他）のどれかになる。画面に出す文言への変換は画面側で行う。
+- API 関数は失敗時に `AuthError` を投げ、`kind` が `invalid_credentials`（login の 401）/ `invalid_token`（再設定トークンの 400）/ `network`（通信失敗）/ `server`（その他）のどれかになる。画面に出す文言への変換は画面側で行う。
+- **パスワード再設定の申請は、アカウントの有無を画面でも明かさない**（登録の有無にかかわらず同じ「送信しました」表示）。
 - `fetchCurrentUser()` は 401 を `null`（未ログイン）として返す。`logout()` は 401 を「既にセッションが無い」として成功扱いにする。
 - `apiFetch()` は 401 を受け取ると `setUnauthorizedHandler()` で登録された関数を呼ぶ。401 がセッション切れを意味しない API（login のパスワード誤り、logout）は `notifyUnauthorized: false` を渡す。
 
 **開発中の API の切り替え**
 - 既定：`npm run dev` で [dev/mockApi.js](dev/mockApi.js) のモックが応答する。テスト用アカウントは `user@example.com` / `password123`。login は 500ms、me は 300ms 遅延させている。
 - モックのセッションは Cookie `session=mock-session.<有効期限ミリ秒>` で表し、既定 30 分で切れる。`MOCK_SESSION_TTL_SECONDS=30 npm run dev`（または `.env.local`）で短くでき、セッション切れの動作確認に使える。
+- モックのパスワード再設定：`user@example.com` で申請すると、メールの代わりに**開発サーバーのターミナルに再設定リンクが出る**（`[mock-api] パスワード再設定リンク…`）。トークンは 1 回限り・30 分有効。再設定したパスワードはモックのログインに反映され、開発サーバーを再起動すると `password123` に戻る。
 - 本物の API：`.env.local` に `API_PROXY_TARGET=http://localhost:8080` のように書くと、モックの代わりに `/api` をそこへ転送する。`VITE_` 接頭辞を付けないのはクライアントに公開しないため。
 - `npm run preview` にはモックも転送もないので `/api` は 404 になる。
 - 本番では同一オリジンの `/api` に API がある前提。
@@ -113,8 +127,12 @@ public/               # そのまま配信される静的ファイル
 |---|---|---|---|
 | `/` | `/login` へリダイレクト | → `/login` → `/window-size` | — |
 | `/login`（`GuestOnly`） | `LoginPage` | `from`（なければ `/window-size`）へリダイレクト | 読み込み中… |
+| `/forgot-password`（`GuestOnly`） | `ForgotPasswordPage` | `/window-size` へリダイレクト | 読み込み中… |
+| `/reset-password`（ガードなし） | `ResetPasswordPage` | `ResetPasswordPage` | `ResetPasswordPage` |
 | `/window-size`（`RequireAuth`） | `/login` へリダイレクト（`state.from` に元の URL） | `WindowSizePage` | 読み込み中… |
 | `*` | `NotFoundPage` | `NotFoundPage` | `NotFoundPage` |
+
+- `/reset-password` はメールのリンクから開くので、ログイン中でも表示する。成功したら `navigate('/login', { replace: true, state: { passwordReset: true } })` し、`LoginPage` が `location.state.passwordReset` を見て変更完了の案内を出す。
 
 - 上記はすべてレイアウトルート（`<Route element={<Layout />}>`）の子で、どのページにもヘッダーが出る。
 - ログイン必須の画面は `<Route element={<RequireAuth />}>` の子に、未ログイン専用の画面は `<Route element={<GuestOnly />}>` の子に置く。
@@ -162,7 +180,8 @@ public/               # そのまま配信される静的ファイル
 - 認証 API は**仮仕様**。バックエンドが用意できたら仕様を突き合わせる。
 - タブを開いたまま操作しない間のセッション切れは、次にタブへ戻るか API を呼ぶまで検知しない（ポーリングなし）。
 - `/me` の失敗（通信エラー等）は未ログイン扱いで、専用のエラー表示はない。
-- 「パスワードをお忘れですか？」のリンク先は未実装（`href="#"`）。
+- パスワード再設定：実際のメール送信・申請回数の制限はバックエンド側の担当（モックはターミナル出力のみ）。パスワード強度は 8 文字以上かだけ見ている。再設定後の自動ログインはしない。
+- `LoginPage.css` と `PasswordReset.css` はカード・入力欄・ボタンのスタイルが重複している。画面が増えたら共通化を検討する。
 
 ## 作業の進め方
 

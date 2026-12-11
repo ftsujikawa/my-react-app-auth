@@ -2,7 +2,9 @@ import { Navigate, Route, Routes } from 'react-router'
 import GuestOnly from './auth/GuestOnly.jsx'
 import RequireAuth from './auth/RequireAuth.jsx'
 import Layout from './components/Layout.jsx'
+import ForgotPasswordPage from './pages/ForgotPasswordPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
+import ResetPasswordPage from './pages/ResetPasswordPage.jsx'
 import WindowSizePage from './pages/WindowSizePage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 
@@ -15,7 +17,10 @@ function App() {
         <Route path="/" element={<Navigate to="/login" replace />} />
         <Route element={<GuestOnly />}>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         </Route>
+        {/* メールのリンクから開くので、ログイン中でも表示する */}
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route element={<RequireAuth />}>
           <Route path="/window-size" element={<WindowSizePage />} />
         </Route>
