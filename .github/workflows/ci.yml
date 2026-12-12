@@ -47,8 +47,8 @@ jobs:
         if: matrix.node == 22
         run: npm run test:coverage
 
-      # ESLint を起動するフックのテスト（遅いので通常のテストと分け、単独で走らせる）
-      - name: Test (Claude Code hooks with ESLint)
+      # Claude Code のフックのテスト（node のプロセスを起動するので、通常のテストと分けて単独で走らせる）
+      - name: Test (Claude Code hooks)
         run: npm run test:hooks
 
       - name: Build
