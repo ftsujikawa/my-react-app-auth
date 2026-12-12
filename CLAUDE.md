@@ -260,6 +260,14 @@ public/               # そのまま配信される静的ファイル
 - [visual-diff](.claude/skills/visual-diff/SKILL.md)：主要 8 画面をヘッドレス Chrome でライト・ダーク撮影し、変更前後をピクセル比較する。見た目に影響しうる変更（CSS・色・共通コンポーネント・リファクタ）の前に撮る。画面を追加したら `take-screenshots.sh` の `PAGES` にも足す
 - [test-robustness](.claude/skills/test-robustness/SKILL.md)：コードを一時的に壊してテストが落ちるか（`mutate.py`、必ず元に戻す）と、全体テストの 4 並列 × 5 回の負荷実行（`stress.sh`）。テストの追加・修正、バグ修正、リファクタ、不安定なテストの調査で使う
 
+## フック（.claude/settings.json）
+
+機械的に確かめられる規約は、Claude Code のフック（スクリプトは [.claude/hooks/](.claude/hooks/)、Node で動く）で自動チェックしている。違反は Claude に返され、その場で直す。
+
+- `check-conventions.mjs`（Edit / Write の後）：`index.css` 以外の CSS の 16 進の色（白 `#fff` / `#ffffff` は例外）と `prefers-color-scheme`、`src/` のコード（テスト・`src/test/`・`paths.js` を除く）のパスの直書き（`'/login'` など）を検出する。`PATHS` にパスを足したら、スクリプトの `PATH_LITERAL` にも足す
+- `lint-edited-file.mjs`（Edit / Write の後）：編集した `.js` / `.jsx` / `.mjs` に ESLint をかける。全体の `npm run lint` の代わりではない
+- `guard-git.mjs`（Bash の前）：`git push` の強制（`--force` / `-f` / `--force-with-lease` / `+refspec`）、`git add -f`、`.env*` と `.claude/settings.local.json` の `git add` を止める（公開リポジトリのため）。どうしても必要なときはユーザーが手で実行する
+
 ## 作業の進め方
 
 - 実装前に、変更対象ファイル・変更内容・影響範囲・テスト方法を提示する。
