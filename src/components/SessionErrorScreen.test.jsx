@@ -68,7 +68,24 @@ describe('SessionErrorScreen', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3000)
       })
-      // 時刻を過ぎてもマイナスにはしない
+      // 予定の時刻ちょうどで 0 になる
+      expect(screen.getByText('0秒後に自動で再試行します')).toBeInTheDocument()
+    })
+
+    // 普段は自動再試行（予定の時刻ちょうどに動く）が先に動くので、表示が予定の時刻を過ぎることは無い。
+    // スリープからの復帰や、裏に回ったタブでタイマーが間引かれたときは、時計だけが先に進み、
+    // 再試行より先に表示が更新されることがある
+    it('予定の時刻を過ぎても（再試行が遅れても）0 未満にしない', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(10_000)
+      renderWith({ nextRetryAt: 14_000 })
+
+      // タイマーを動かさずに時刻だけを予定より 6 秒先へ進めてから、1 秒ごとの更新を 1 回動かす
+      vi.setSystemTime(20_000)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000)
+      })
+
       expect(screen.getByText('0秒後に自動で再試行します')).toBeInTheDocument()
     })
 
