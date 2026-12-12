@@ -55,20 +55,22 @@ describe('lint-edited-file.mjs：ESLint を走らせる', () => {
     expect(results.clean).toEqual({ status: 0, stdout: '', stderr: '' })
   })
 
+  it('.mjs のエラーも返す', () => {
+    const { status, stderr } = results.mjs
+    expect(status).toBe(2)
+    expect(stderr).toMatch(/^ESLint のエラーがあります（\.hooktest-[^)]+errors\.mjs）。直してください:\n/)
+    expect(stderr).toContain('no-unused-vars')
+  })
+
   // 既知の問題（フックのセルフレビュー）。直したら it.fails を it に変える。
   // 結果は beforeAll で取ってあるので、タイムアウトで「期待どおり失敗」になることはない
   describe('既知の問題', () => {
-    it.fails('#8 .mjs のエラーも返す（eslint.config.js が .mjs にルールを当てていない）', () => {
-      expect(results.mjs.status).toBe(2)
-    })
-
     it.fails('#9 警告（react-hooks/exhaustive-deps）も返す', () => {
       expect(results.warning.status).toBe(2)
     })
 
     // it.fails が別の理由（ESLint が起動しなかった等）で失敗していないことを、今の動きとして確かめておく
-    it('#8 #9 の今の動き：どちらも終了コード 0 で何も返さない', () => {
-      expect(results.mjs).toEqual({ status: 0, stdout: '', stderr: '' })
+    it('#9 の今の動き：終了コード 0 で何も返さない', () => {
       expect(results.warning).toEqual({ status: 0, stdout: '', stderr: '' })
     })
   })

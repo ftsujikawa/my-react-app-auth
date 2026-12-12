@@ -7,7 +7,7 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 export default defineConfig([
   globalIgnores(['dist']),
   {
-    files: ['**/*.{js,jsx}'],
+    files: ['**/*.{js,jsx,mjs}'],
     extends: [
       js.configs.recommended,
       reactHooks.configs.flat.recommended,
@@ -27,8 +27,8 @@ export default defineConfig([
     },
   },
   {
-    // Node.js 上で動く設定ファイル・開発用モック・Claude Code のフックのテスト
-    files: ['vite.config.js', 'playwright.config.js', 'dev/**/*.js', '.claude/hooks/**/*.js'],
+    // Node.js 上で動く設定ファイル・開発用モック・Claude Code のフック（スクリプトとテスト）
+    files: ['vite.config.js', 'playwright.config.js', 'dev/**/*.js', '.claude/hooks/**/*.{js,mjs}'],
     languageOptions: {
       globals: globals.node,
     },
