@@ -119,6 +119,9 @@ src/
 dev/
   mockApi.js    開発サーバー専用のモック API（Vite プラグイン）
 e2e/            Playwright の E2E・アクセシビリティ検査
+.claude/
+  skills/       Claude Code のスキル（見た目の比較、テストの検知力・安定性の確認）
+  hooks/        Claude Code のフックのスクリプト（settings.json から呼ばれる）
 ```
 
 テストは対象と同じディレクトリに `*.test.js(x)` として置いています。
@@ -127,6 +130,24 @@ e2e/            Playwright の E2E・アクセシビリティ検査
 
 設計の詳細、コーディング規約、テストの書き方は [CLAUDE.md](CLAUDE.md) にまとめています。
 Claude Code に作業を頼むときの依頼文の例は [docs/claude-prompts.md](docs/claude-prompts.md) にあります。
+
+### Claude Code のスキルとフック
+
+このリポジトリで Claude Code を使うと、次のスキルとフックが自動で読み込まれます。
+
+**スキル**（[.claude/skills/](.claude/skills/)）：繰り返し使う確認手順を、スクリプト付きでまとめたものです。該当する作業では Claude Code が自分から使います。
+
+| スキル | 内容 | 必要なもの |
+|---|---|---|
+| [visual-diff](.claude/skills/visual-diff/SKILL.md) | 主要 8 画面をライト・ダークで撮影し、変更前後をピクセル単位で比べる | Google Chrome、Python 3 + Pillow |
+| [test-robustness](.claude/skills/test-robustness/SKILL.md) | コードを一時的に壊してテストが失敗するか確かめる（必ず元に戻す）、全体テストを 4 並列 × 5 回走らせて失敗率を数える | Python 3、sh（Windows では Git Bash） |
+
+**フック**（[.claude/settings.json](.claude/settings.json)、スクリプトは [.claude/hooks/](.claude/hooks/)。Node で動きます）：
+
+- Claude Code がファイルを編集するたびに、そのファイルに ESLint と規約チェック（`index.css` 以外の CSS の 16 進の色・ダークモードの `@media`、`src/` のパスの直書き）をかけ、違反があればその場で直させます
+- 強制 push、`git add -f`、`.env*` と `.claude/settings.local.json` の `git add` を止めます（公開リポジトリのため）。必要なときは自分で実行してください
+
+フックの確認・無効化は Claude Code の `/hooks` から行えます。
 
 ## 未対応のこと
 
