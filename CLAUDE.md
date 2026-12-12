@@ -69,6 +69,9 @@ src/
     Header.jsx        # ヘッダーのナビゲーション（ログイン状態で出し分け、ログアウトボタン）
     Header.css
     Header.test.jsx
+  hooks/
+    useForm.js        # 送信フォームの共通処理（入力値・入力エラー・サーバーエラー・送信中、二重送信の防止）
+    useForm.test.js
   lib/
     validation.js     # 入力チェック（validateEmail / validatePassword、PASSWORD_MIN_LENGTH）
     validation.test.js
@@ -98,7 +101,7 @@ playwright.config.js  # E2E の設定（workers: 1、retries: 0、開発サー�
 public/               # そのまま配信される静的ファイル
 ```
 
-画面単位のコンポーネントは `src/pages/`、複数画面で使う部品（レイアウト、ヘッダー等）は `src/components/`、API 呼び出しは `src/api/`、認証状態とルートガードは `src/auth/`、React に依存しない共通処理（入力チェック等）は `src/lib/`、複数画面で共有する CSS は `src/styles/` に置き、画面・部品固有の CSS とテストは対象と同じディレクトリに並べる。コンポーネントから `fetch` を直接呼ばない。**`src/api/` の関数も `fetch` ではなく `apiFetch()` を使う**（401 がセッション切れとして通知されるようにするため）。
+画面単位のコンポーネントは `src/pages/`、複数画面で使う部品（レイアウト、ヘッダー等）は `src/components/`、API 呼び出しは `src/api/`、認証状態とルートガードは `src/auth/`、React に依存しない共通処理（入力チェック等）は `src/lib/`、複数画面で使うフックは `src/hooks/`、複数画面で共有する CSS は `src/styles/` に置き、画面・部品固有の CSS とテストは対象と同じディレクトリに並べる。コンポーネントから `fetch` を直接呼ばない。**`src/api/` の関数も `fetch` ではなく `apiFetch()` を使う**（401 がセッション切れとして通知されるようにするため）。
 
 ## API
 
@@ -200,7 +203,8 @@ public/               # そのまま配信される静的ファイル
 - **文字と背景のコントラスト比は 4.5 以上（WCAG AA）**。E2E の axe 検査（[e2e/a11y.spec.js](e2e/a11y.spec.js)）がライト・ダーク両方で確認する。リンク等の文字は `--color-accent`、白い文字を載せるボタンの背景は `--color-accent-fill` を使う（ダークでは文字用は明るく、背景用は暗い色が要るので分けている。以前の `#646cff` は比 3.79〜4.09 で基準を満たしていなかった）。
 - 認証系の画面（カード型のフォーム）は [src/styles/auth-form.css](src/styles/auth-form.css) の `.auth-form` / `.auth-form__*` を使う。画面固有の要素だけ画面の CSS に書く（例：`LoginPage.css` のパスワード表示切替）。見出しが長い画面は `auth-form__title--compact` を付ける。
 - **パスは [src/paths.js](src/paths.js) の `PATHS` を使い、`'/login'` などを直書きしない**（ルート定義・`<Link>`・`navigate()`・リダイレクトすべて）。
-- API の失敗を画面に出すときは [src/lib/serverErrorMessage.js](src/lib/serverErrorMessage.js) の `toServerErrorMessage(error, messages)` を使う。画面ごとの文言（`server` は必須）だけを渡し、通信エラーの文言は共通のものを使う。
+- **サーバーへ送信するフォームは [src/hooks/useForm.js](src/hooks/useForm.js) の `useForm({ initialValues, validate, onSubmit, errorMessages, onError })` を使う**。入力値・入力エラー・サーバーエラー・送信中の state と `handleChange` / `handleSubmit` / `reset` を返す。画面ごとの違い（成功後の画面切り替え等）は `onSubmit` に、共通のエラー表示をしない失敗（トークン無効で画面を切り替える等）は `onError` で `true` を返して扱う。画面の HTML（入力欄・エラー表示）は各画面に書く。二重送信は ref で防いでいる（state だと再描画前の連続送信を防げない。以前の各画面はこの書き方で、画面のテストでは見逃していた）。
+- API の失敗の文言は `useForm` が [src/lib/serverErrorMessage.js](src/lib/serverErrorMessage.js) の `toServerErrorMessage(error, messages)` で作る。画面からは画面ごとの文言（`server` は必須）だけを `errorMessages` で渡し、通信エラーの文言は共通のものを使う。
 - 共通 CSS をいじるときは、全認証画面の見た目が変わる。見た目を変えない整理なら、変更前後のスクリーンショット比較で確認する（ヘッドレス Chrome は幅 500px 未満にできない点に注意）。
 - アクセシビリティ：入力欄は `<label htmlFor>` で関連付け、エラー時は `aria-invalid` と `aria-describedby` を付ける。
 

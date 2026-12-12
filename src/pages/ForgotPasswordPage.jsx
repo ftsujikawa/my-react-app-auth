@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { requestPasswordReset } from '../api/passwordReset.js'
-import { toServerErrorMessage } from '../lib/serverErrorMessage.js'
+import { useForm } from '../hooks/useForm.js'
 import { validateEmail } from '../lib/validation.js'
 import { PATHS } from '../paths.js'
 import '../styles/auth-form.css'
@@ -12,47 +12,23 @@ const SERVER_ERROR_MESSAGES = {
 
 /** パスワード再設定の申請画面。メールアドレス宛てに再設定用リンクを送る */
 function ForgotPasswordPage() {
-  const [email, setEmail] = useState('')
-  const [emailError, setEmailError] = useState('')
-  const [serverError, setServerError] = useState('')
-  const [submitting, setSubmitting] = useState(false)
   // 送信に成功したアドレス。セットされている間は完了画面を出す
   const [sentTo, setSentTo] = useState('')
-
-  const handleChange = (event) => {
-    setEmail(event.target.value)
-    setEmailError('')
-    setServerError('')
-  }
-
-  const handleSubmit = async (event) => {
-    event.preventDefault()
-    if (submitting) {
-      return
-    }
-
-    const error = validateEmail(email)
-    setEmailError(error ?? '')
-    setServerError('')
-    if (error) {
-      return
-    }
-
-    const trimmed = email.trim()
-    setSubmitting(true)
-    try {
+  const { values, errors, serverError, submitting, handleChange, handleSubmit, reset } = useForm({
+    initialValues: { email: '' },
+    validate: ({ email }) => ({ email: validateEmail(email) }),
+    errorMessages: SERVER_ERROR_MESSAGES,
+    onSubmit: async ({ email }) => {
+      const trimmed = email.trim()
       await requestPasswordReset(trimmed)
       setSentTo(trimmed)
-    } catch (requestError) {
-      setServerError(toServerErrorMessage(requestError, SERVER_ERROR_MESSAGES))
-    } finally {
-      setSubmitting(false)
-    }
-  }
+    },
+  })
+  const emailError = errors.email
 
   const handleRetry = () => {
     setSentTo('')
-    setEmail('')
+    reset()
   }
 
   if (sentTo) {
@@ -95,7 +71,7 @@ function ForgotPasswordPage() {
             type="email"
             autoComplete="email"
             className="auth-form__input"
-            value={email}
+            value={values.email}
             onChange={handleChange}
             aria-invalid={Boolean(emailError)}
             aria-describedby={emailError ? 'forgot-email-error' : undefined}

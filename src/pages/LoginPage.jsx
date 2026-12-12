@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext.js'
-import { toServerErrorMessage } from '../lib/serverErrorMessage.js'
+import { useForm } from '../hooks/useForm.js'
 import { validateEmail, validatePassword } from '../lib/validation.js'
 import { PATHS } from '../paths.js'
 import '../styles/auth-form.css'
@@ -35,48 +35,14 @@ const SIGN_OUT_NOTICES = {
 function LoginPage() {
   const { login, signOutReason } = useAuth()
   const signOutNotice = SIGN_OUT_NOTICES[signOutReason]
-  const [values, setValues] = useState({ email: '', password: '', remember: false })
-  const [errors, setErrors] = useState({})
   const [showPassword, setShowPassword] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
-  const [serverError, setServerError] = useState('')
-
-  const handleChange = (event) => {
-    const { name, type, value, checked } = event.target
-    setValues((prev) => ({ ...prev, [name]: type === 'checkbox' ? checked : value }))
-    // 入力し直したら、その項目のエラーとサーバーエラーを消す
-    if (errors[name]) {
-      setErrors((prev) => ({ ...prev, [name]: undefined }))
-    }
-    setServerError('')
-  }
-
-  const handleSubmit = async (event) => {
-    event.preventDefault()
-    if (submitting) {
-      return
-    }
-
-    const nextErrors = validate(values)
-    setErrors(nextErrors)
-    setServerError('')
-    if (Object.keys(nextErrors).length > 0) {
-      return
-    }
-
-    setSubmitting(true)
-    try {
-      await login({
-        email: values.email.trim(),
-        password: values.password,
-        remember: values.remember,
-      })
-      // 成功時はこのコンポーネントがアンマウントされるので、submitting は戻さない
-    } catch (error) {
-      setServerError(toServerErrorMessage(error, SERVER_ERROR_MESSAGES))
-      setSubmitting(false)
-    }
-  }
+  const { values, errors, serverError, submitting, handleChange, handleSubmit } = useForm({
+    initialValues: { email: '', password: '', remember: false },
+    validate,
+    errorMessages: SERVER_ERROR_MESSAGES,
+    // 成功すると認証状態が変わり、GuestOnly が画面を切り替える
+    onSubmit: ({ email, password, remember }) => login({ email: email.trim(), password, remember }),
+  })
 
   return (
     <main className="auth-form">

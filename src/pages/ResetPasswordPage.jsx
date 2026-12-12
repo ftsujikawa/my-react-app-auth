@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { ApiError } from '../api/client.js'
 import { confirmPasswordReset } from '../api/passwordReset.js'
 import { useAuth } from '../auth/AuthContext.js'
-import { toServerErrorMessage } from '../lib/serverErrorMessage.js'
+import { useForm } from '../hooks/useForm.js'
 import { PASSWORD_MIN_LENGTH, validatePassword } from '../lib/validation.js'
 import { PATHS } from '../paths.js'
 import '../styles/auth-form.css'
@@ -83,12 +83,25 @@ function ResetPasswordPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [token] = useState(() => searchParams.get('token') ?? '')
 
-  const [values, setValues] = useState({ password: '', confirmation: '' })
-  const [errors, setErrors] = useState({})
-  const [serverError, setServerError] = useState('')
-  const [submitting, setSubmitting] = useState(false)
   const [tokenInvalid, setTokenInvalid] = useState(false)
   const [completed, setCompleted] = useState(false)
+  const { values, errors, serverError, submitting, handleChange, handleSubmit } = useForm({
+    initialValues: { password: '', confirmation: '' },
+    validate,
+    errorMessages: SERVER_ERROR_MESSAGES,
+    onSubmit: async ({ password }) => {
+      await confirmPasswordReset({ token, password })
+      setCompleted(true)
+    },
+    // トークンが無効なら、エラー表示ではなく「無効なリンク」の画面に切り替える
+    onError: (error) => {
+      if (error instanceof ApiError && error.kind === 'invalid_token') {
+        setTokenInvalid(true)
+        return true
+      }
+      return false
+    },
+  })
 
   // URL からトークンを消す。replace なので、トークン付きの URL は履歴にも残らない
   useEffect(() => {
@@ -114,41 +127,6 @@ function ResetPasswordPage() {
     return <InvalidLink reason="invalid" />
   }
 
-  const handleChange = (event) => {
-    const { name, value } = event.target
-    setValues((prev) => ({ ...prev, [name]: value }))
-    if (errors[name]) {
-      setErrors((prev) => ({ ...prev, [name]: undefined }))
-    }
-    setServerError('')
-  }
-
-  const handleSubmit = async (event) => {
-    event.preventDefault()
-    if (submitting) {
-      return
-    }
-
-    const nextErrors = validate(values)
-    setErrors(nextErrors)
-    setServerError('')
-    if (Object.keys(nextErrors).length > 0) {
-      return
-    }
-
-    setSubmitting(true)
-    try {
-      await confirmPasswordReset({ token, password: values.password })
-      setCompleted(true)
-    } catch (error) {
-      if (error instanceof ApiError && error.kind === 'invalid_token') {
-        setTokenInvalid(true)
-      } else {
-        setServerError(toServerErrorMessage(error, SERVER_ERROR_MESSAGES))
-      }
-      setSubmitting(false)
-    }
-  }
 
   return (
     <main className="auth-form">
