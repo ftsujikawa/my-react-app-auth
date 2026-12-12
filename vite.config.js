@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
+import { configDefaults } from 'vitest/config'
 import react from '@vitejs/plugin-react'
-import { mockApi } from './dev/mockApi.js'
+import { devServerApi } from './dev/devServerApi.js'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -9,13 +10,7 @@ export default defineConfig(({ mode }) => {
   // VITE_ 接頭辞を付けないのは、クライアントのコードに公開しないため。
   // MOCK_SESSION_TTL_SECONDS（例: 30）を指定すると、モックのセッション有効期限を短くできる。
   // MOCK_ME_FAILURES（例: 2）を指定すると、モックの /me が最初の N 回 500 を返す。
-  const { API_PROXY_TARGET, MOCK_SESSION_TTL_SECONDS, MOCK_ME_FAILURES } = loadEnv(
-    mode,
-    process.cwd(),
-    ['API_', 'MOCK_'],
-  )
-  const sessionTtlSeconds = Number(MOCK_SESSION_TTL_SECONDS) || undefined
-  const meFailures = Number(MOCK_ME_FAILURES) || 0
+  const api = devServerApi(loadEnv(mode, process.cwd(), ['API_', 'MOCK_']))
 
   return {
     plugins: [
@@ -24,14 +19,20 @@ export default defineConfig(({ mode }) => {
           plugins: [['babel-plugin-react-compiler']],
         },
       }),
-      !API_PROXY_TARGET && mockApi({ sessionTtlSeconds, meFailures }),
+      ...api.plugins,
     ],
-    server: API_PROXY_TARGET
-      ? { proxy: { '/api': { target: API_PROXY_TARGET, changeOrigin: true } } }
-      : undefined,
+    server: api.server,
     test: {
       environment: 'jsdom',
       setupFiles: ['./src/setupTests.js'],
+      // e2e/ は Playwright のテスト（npm run test:e2e）なので Vitest では実行しない
+      exclude: [...configDefaults.exclude, 'e2e/**'],
+      coverage: {
+        provider: 'v8',
+        include: ['src/**/*.{js,jsx}', 'dev/**/*.js'],
+        exclude: ['**/*.test.{js,jsx}', 'src/test/**', 'src/main.jsx'],
+        reporter: ['text-summary', 'text', 'html'],
+      },
     },
   }
 })

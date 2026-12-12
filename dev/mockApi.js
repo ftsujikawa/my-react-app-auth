@@ -15,9 +15,12 @@ const SESSION_TOKEN_PREFIX = 'mock-session.'
 const DEFAULT_SESSION_TTL_SECONDS = 30 * 60
 const REMEMBER_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
 
-// 送信中・読み込み中の表示を確認できるよう、少し遅らせて応答する
+// 送信中・読み込み中の表示を確認できるよう、少し遅らせて応答する（simulateLatency: false で無効）
 const LOGIN_DELAY_MS = 500
 const ME_DELAY_MS = 300
+
+// GET /__mock/reset-links で返す、直近に発行した再設定リンクの数
+const RESET_LINKS_KEPT = 10
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -88,7 +91,7 @@ async function handleLogin(req, res, context) {
     return
   }
 
-  await delay(LOGIN_DELAY_MS)
+  await context.wait(LOGIN_DELAY_MS)
 
   if (body.email !== MOCK_USER.email || body.password !== context.password) {
     sendJson(res, 401, { message: 'Invalid email or password' })
@@ -113,7 +116,7 @@ async function handleMe(req, res, context) {
     return
   }
 
-  await delay(ME_DELAY_MS)
+  await context.wait(ME_DELAY_MS)
 
   // 動作確認用：最初の N 回はサーバーエラーにする（MOCK_ME_FAILURES）
   if (context.meFailuresLeft > 0) {
@@ -149,7 +152,7 @@ async function handlePasswordResetRequest(req, res, context) {
     return
   }
 
-  await delay(RESET_DELAY_MS)
+  await context.wait(RESET_DELAY_MS)
 
   // 登録済みのアドレスのときだけトークンを発行する。メールの代わりにターミナルへリンクを出す
   if (typeof body.email === 'string' && body.email.trim() === MOCK_USER.email) {
@@ -159,8 +162,10 @@ async function handlePasswordResetRequest(req, res, context) {
       /\/$/,
       '',
     )
+    const link = `${origin}/reset-password?token=${token}`
+    context.resetLinks = [...context.resetLinks, link].slice(-RESET_LINKS_KEPT)
     context.server?.config.logger.info(
-      `[mock-api] パスワード再設定リンク（${MOCK_USER.email}）: ${origin}/reset-password?token=${token}`,
+      `[mock-api] パスワード再設定リンク（${MOCK_USER.email}）: ${link}`,
       { timestamp: true },
     )
   }
@@ -176,7 +181,7 @@ async function handlePasswordResetConfirm(req, res, context) {
     return
   }
 
-  await delay(RESET_DELAY_MS)
+  await context.wait(RESET_DELAY_MS)
 
   const expiresAt = context.resetTokens.get(body.token)
   if (!expiresAt || expiresAt <= Date.now()) {
@@ -196,28 +201,69 @@ async function handlePasswordResetConfirm(req, res, context) {
   res.end()
 }
 
+// ---- テスト・動作確認用（モックにしか無い。本物の API には作らない） ----
+
+// 直近に発行したパスワード再設定リンク。メールの代わりに、E2E テストがここからリンクを受け取る
+function handleMockResetLinks(req, res, context) {
+  if (req.method !== 'GET') {
+    sendMethodNotAllowed(res, 'GET')
+    return
+  }
+  sendJson(res, 200, { links: context.resetLinks })
+}
+
+// モックの状態（パスワード・再設定トークン等）を初期状態に戻す。各 E2E テストの前に呼ぶ。
+// 本文で meFailures / sessionTtlSeconds を指定すると、その値で始める
+async function handleMockReset(req, res, context) {
+  const body = await readPostJson(req, res)
+  if (!body) {
+    return
+  }
+  context.reset(body)
+  res.statusCode = 204
+  res.end()
+}
+
 const routes = {
   '/api/auth/login': handleLogin,
   '/api/auth/me': handleMe,
   '/api/auth/logout': handleLogout,
   '/api/auth/password-reset/request': handlePasswordResetRequest,
   '/api/auth/password-reset/confirm': handlePasswordResetConfirm,
+  '/__mock/reset-links': handleMockResetLinks,
+  '/__mock/reset': handleMockReset,
 }
 
 /**
  * Vite プラグイン：開発サーバーに認証 API のモックを生やす
- * @param {{ sessionTtlSeconds?: number, meFailures?: number }} [options]
+ * @param {{ sessionTtlSeconds?: number, meFailures?: number, simulateLatency?: boolean }} [options]
  *   sessionTtlSeconds: セッションの有効期限（秒）。既定 30 分。セッション切れの確認用に短くできる
  *   meFailures: 起動後、最初の N 回の /me を 500 にする。ログイン状態の判定エラーの確認用
+ *   simulateLatency: false にすると応答をわざと遅らせない（テスト用）。既定 true
  */
-export function mockApi({ sessionTtlSeconds = DEFAULT_SESSION_TTL_SECONDS, meFailures = 0 } = {}) {
+export function mockApi({
+  sessionTtlSeconds = DEFAULT_SESSION_TTL_SECONDS,
+  meFailures = 0,
+  simulateLatency = true,
+} = {}) {
   // 開発サーバーが動いている間だけ保持する状態
   const context = {
+    server: null,
+    wait: (ms) => (simulateLatency ? delay(ms) : Promise.resolve()),
+    // 以下は reset() で初期化する
     sessionTtlSeconds,
     meFailuresLeft: meFailures,
     password: INITIAL_MOCK_PASSWORD,
     resetTokens: new Map(), // token -> 有効期限（ミリ秒）
-    server: null,
+    resetLinks: [],
+    /** 状態を初期値に戻す。overrides で meFailures / sessionTtlSeconds を変えられる */
+    reset(overrides = {}) {
+      this.sessionTtlSeconds = Number(overrides.sessionTtlSeconds) || sessionTtlSeconds
+      this.meFailuresLeft = Number(overrides.meFailures) || 0
+      this.password = INITIAL_MOCK_PASSWORD
+      this.resetTokens = new Map()
+      this.resetLinks = []
+    },
   }
   return {
     name: 'mock-api',

@@ -28,7 +28,7 @@ export default defineConfig([
   },
   {
     // Node.js 上で動く設定ファイルと開発用モック
-    files: ['vite.config.js', 'dev/**/*.js'],
+    files: ['vite.config.js', 'playwright.config.js', 'dev/**/*.js'],
     languageOptions: {
       globals: globals.node,
     },

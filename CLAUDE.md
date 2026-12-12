@@ -9,7 +9,8 @@ Vite + React の学習用アプリ。JavaScript（JSX）のみで、TypeScript �
 - **React Compiler 有効**（`babel-plugin-react-compiler`、[vite.config.js](vite.config.js)）
 - React Router 7（`react-router` パッケージ、宣言的モード：`<BrowserRouter>` + `<Routes>`）
 - ESLint 10 + `@eslint/js` 10（flat config、[eslint.config.js](eslint.config.js)）
-- テスト：Vitest 5 + jsdom + Testing Library（react / jest-dom / user-event）
+- テスト：Vitest 5 + jsdom + Testing Library（react / jest-dom / user-event）、カバレッジは @vitest/coverage-v8
+- E2E：Playwright（Chromium）+ @axe-core/playwright（アクセシビリティ検査）
 
 ## コマンド
 
@@ -20,9 +21,11 @@ npm run preview   # ビルド結果の確認
 npm run lint      # ESLint
 npm test          # Vitest（ウォッチモード）
 npm run test:run  # Vitest を 1 回だけ実行
+npm run test:coverage  # Vitest + カバレッジ（coverage/index.html）
+npm run test:e2e  # Playwright の E2E（開発サーバーを 5180 番で自動起動）。初回は npx playwright install chromium
 ```
 
-変更後は `npm run lint` と `npm run test:run` を通すこと。`main` への push と PR では GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）が Node 22 / 24 で `npm ci` → lint → テスト → ビルドを実行する。依存パッケージと Actions の更新は Dependabot（[.github/dependabot.yml](.github/dependabot.yml)、毎週月曜 9:00 JST）が PR を作る。npm のマイナー・パッチは本番用・開発用ごとにまとめ、メジャーは個別 PR。脆弱性アラートとセキュリティ更新も有効。ビルド確認で作った `dist/` は gitignore 済み。
+変更後は `npm run lint` と `npm run test:run` を通すこと。`main` への push と PR では GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）が Node 22 / 24 で `npm ci` → lint → テスト（Node 22 はカバレッジ付き）→ ビルドを、別ジョブで E2E（Playwright + axe）を実行する。E2E が失敗したらレポートを成果物として 7 日間残す。依存パッケージと Actions の更新は Dependabot（[.github/dependabot.yml](.github/dependabot.yml)、毎週月曜 9:00 JST）が PR を作る。npm のマイナー・パッチは本番用・開発用ごとにまとめ、メジャーは個別 PR。脆弱性アラートとセキュリティ更新も有効。ビルド確認で作った `dist/` は gitignore 済み。
 
 ## ディレクトリ構成
 
@@ -86,6 +89,12 @@ src/
     auth-form.css     # 認証系画面（ログイン・パスワード再設定）共通のフォームスタイル（.auth-form__*）
 dev/
   mockApi.js          # 開発サーバー専用のモック API（Vite プラグイン。本番ビルドには入らない）
+  mockApi.test.js     # モックを本物の Vite 開発サーバーに載せて fetch で確認する（Node 環境）
+  devServerApi.js     # 環境変数から /api の向き先（モック or 転送）を組み立てる（vite.config.js が使う）
+  devServerApi.test.js
+e2e/                  # Playwright の E2E（*.spec.js）。Vitest の対象外
+  helpers.js          # resetMock / login / submitLogin など
+playwright.config.js  # E2E の設定（workers: 1、retries: 0、開発サーバー 5180 番）
 public/               # そのまま配信される静的ファイル
 ```
 
@@ -117,6 +126,7 @@ public/               # そのまま配信される静的ファイル
 - モックのセッションは Cookie `session=mock-session.<有効期限ミリ秒>` で表し、既定 30 分で切れる。`MOCK_SESSION_TTL_SECONDS=30 npm run dev`（または `.env.local`）で短くでき、セッション切れの動作確認に使える。
 - `MOCK_ME_FAILURES=2 npm run dev` で、起動後最初の N 回の `/me` が `500` になる（判定エラー画面の確認用）。開発時は StrictMode で `/me` が 2 回呼ばれるので、エラー画面を出すには 2 以上にする。例：`4` なら自動再試行 2 回目（約 6 秒後）で回復、`7` 以上なら自動再試行を使い切って停止表示になる。
 - モックのパスワード再設定：`user@example.com` で申請すると、メールの代わりに**開発サーバーのターミナルに再設定リンクが出る**（`[mock-api] パスワード再設定リンク…`）。トークンは 1 回限り・30 分有効。再設定したパスワードはモックのログインに反映され、開発サーバーを再起動すると `password123` に戻る。
+- **モックだけにある、テスト・動作確認用の API**（本物の API には作らない）：`GET /__mock/reset-links`（直近に発行した再設定リンク。E2E がメールの代わりに使う）、`POST /__mock/reset`（パスワード・トークン等を初期状態に戻す。本文 `{ meFailures, sessionTtlSeconds }` で失敗の注入・期限の短縮もできる）。`mockApi({ simulateLatency: false })` で応答の遅延を無くせる（モックの単体テスト用）。
 - 本物の API：`.env.local` に `API_PROXY_TARGET=http://localhost:8080` のように書くと、モックの代わりに `/api` をそこへ転送する。`VITE_` 接頭辞を付けないのはクライアントに公開しないため。
 - `npm run preview` にはモックも転送もないので `/api` は 404 になる。
 - 本番では同一オリジンの `/api` に API がある前提。
@@ -186,7 +196,8 @@ public/               # そのまま配信される静的ファイル
 - **`useMemo` / `useCallback` / `React.memo` は原則書かない**。React Compiler が自動でメモ化する。レンダー中の副作用や props・state の直接変更はコンパイラの前提を壊すので禁止。
 - 書式：新しく書くコードはセミコロンなし・シングルクォート（`main.jsx` と `pages/` に合わせる）。`App.jsx` は旧来の書式が混在しているが、差分を小さくするため書式だけの修正はしない。Prettier は未導入。
 - CSS：コンポーネント専用の CSS ファイルを作り、BEM 風のクラス名（例 `login__toggle`）で他と衝突させない。
-- **色は [src/index.css](src/index.css) の `--color-*`（`surface` / `border` / `text-muted` / `accent` / `accent-hover` / `error`）を使い、コンポーネントの CSS に 16 進の色やダークモードの `@media` を書かない**。ダークモードの値は `index.css` で一度だけ上書きしている。新しい色が必要なら `index.css` に変数を足す（例外：常に白の送信ボタンの文字色。`index.css` 冒頭のテンプレート由来の基本スタイルは未整理）。
+- **色は [src/index.css](src/index.css) の `--color-*`（`surface` / `border` / `text-muted` / `accent` / `accent-hover` / `accent-fill` / `accent-fill-hover` / `error`）を使い、コンポーネントの CSS に 16 進の色やダークモードの `@media` を書かない**。ダークモードの値は `index.css` で一度だけ上書きしている。新しい色が必要なら `index.css` に変数を足す（例外：常に白の送信ボタンの文字色。`index.css` 冒頭のテンプレート由来の基本スタイルは一部未整理）。
+- **文字と背景のコントラスト比は 4.5 以上（WCAG AA）**。E2E の axe 検査（[e2e/a11y.spec.js](e2e/a11y.spec.js)）がライト・ダーク両方で確認する。リンク等の文字は `--color-accent`、白い文字を載せるボタンの背景は `--color-accent-fill` を使う（ダークでは文字用は明るく、背景用は暗い色が要るので分けている。以前の `#646cff` は比 3.79〜4.09 で基準を満たしていなかった）。
 - 認証系の画面（カード型のフォーム）は [src/styles/auth-form.css](src/styles/auth-form.css) の `.auth-form` / `.auth-form__*` を使う。画面固有の要素だけ画面の CSS に書く（例：`LoginPage.css` のパスワード表示切替）。見出しが長い画面は `auth-form__title--compact` を付ける。
 - **パスは [src/paths.js](src/paths.js) の `PATHS` を使い、`'/login'` などを直書きしない**（ルート定義・`<Link>`・`navigate()`・リダイレクトすべて）。
 - API の失敗を画面に出すときは [src/lib/serverErrorMessage.js](src/lib/serverErrorMessage.js) の `toServerErrorMessage(error, messages)` を使う。画面ごとの文言（`server` は必須）だけを渡し、通信エラーの文言は共通のものを使う。
@@ -195,6 +206,7 @@ public/               # そのまま配信される静的ファイル
 
 ## テストの書き方
 
+- テストは 3 層：① Vitest の単体・結合テスト（`src/**/*.test.*`、jsdom）② モック API のテスト（`dev/*.test.js`、Node 環境。先頭の `// @vitest-environment node`）③ Playwright の E2E（`e2e/*.spec.js`、本物のブラウザ）。
 - テストファイルは対象と同じディレクトリに `*.test.jsx`（JSX を含まないものは `*.test.js`）で置く。
 - API クライアントのテストは `vi.stubGlobal('fetch', ...)` で fetch を差し替える。画面のテストでは `vi.mock('../api/auth.js', ...)` で API 関数ごと差し替え、通信には触れない。
 - **ただし API 関数ごと差し替えると、`apiFetch()` の 401 通知・セッションの世代の経路を通らない**（実際にこれで不具合を見逃した）。`AuthProvider` と API の連携は [src/auth/session.integration.test.jsx](src/auth/session.integration.test.jsx) で、`fetch` だけを差し替えて本物の `auth.js` → `apiFetch()` を通して確認する。認証・セッションまわりの挙動を足したら、ここにも結合テストを足す。
@@ -219,6 +231,16 @@ public/               # そのまま配信される静的ファイル
 - ユーザー操作は `@testing-library/user-event` の `userEvent.setup()` を使う。
 - 文言の検証は部分一致ではなく全文で行う（誤字の再発を検知するため）。
 - 修正を入れたら、修正前のコードでテストが失敗することも確認するのが望ましい。
+
+- **E2E（Playwright）**
+  - 各テストの `beforeEach` で `resetMock(request)` を呼び、モックを初期状態にする。モックの状態を共有するので `workers: 1` で順に実行する。
+  - 失敗したテストの再実行（retries）は 0。不安定さを隠さない。
+  - 見た目は画像比較ではなく、`getComputedStyle` の値（例：入力エラーの枠が `--color-error` か）で確かめる。画像比較は OS（Windows / CI の Linux）で文字の描画が違い一致しないため。
+  - 2 つのタブは `context.newPage()` で作る（同じ context なら Cookie と BroadcastChannel を共有する）。
+  - Playwright の fixture 拡張（`test.extend` の `use`）は使わない。React の `use` フックと名前が同じで react-hooks の lint に引っかかる。
+  - アクセシビリティは [e2e/a11y.spec.js](e2e/a11y.spec.js) が主要画面をライト・ダークで axe 検査し、重大度 serious / critical の違反を 0 件にする。画面を足したらここにも足す。
+- **モック API のテスト**（`dev/mockApi.test.js`）：テスト内で Vite の開発サーバーを `port: 0` で起動し、Node の `fetch` で叩く。テストごとにサーバーを作り直すと、閉じたサーバーと同じポートを新しいサーバーが引き当てたときに `fetch` が古い接続を使い回して `other side closed` で落ちることがある（負荷をかけると 20 回中 5 回）。そのためテスト専用のプラグインで全応答に `Connection: close` を付けている。期限切れの確認は `vi.useFakeTimers({ toFake: ['Date'] })` で Date だけを進める（サーバーも同じプロセスなので効く）。
+- **カバレッジ**（`npm run test:coverage`）：最低ラインは設けていない。`App.jsx` や `Layout.jsx` などの分岐率が低く出るのは、React Compiler が加えるメモ化の分岐が数えられるためで、テスト不足ではない。
 
 ## 現状と未対応事項
 

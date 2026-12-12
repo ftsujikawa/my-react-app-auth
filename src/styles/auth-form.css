@@ -125,13 +125,13 @@
 .auth-form__submit {
   width: 100%;
   padding: 12px;
-  background-color: var(--color-accent);
+  background-color: var(--color-accent-fill);
   color: #ffffff;
   font-weight: 600;
 }
 
 .auth-form__submit:hover:not(:disabled) {
-  background-color: var(--color-accent-hover);
+  background-color: var(--color-accent-fill-hover);
   border-color: transparent;
 }
 

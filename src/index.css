@@ -16,13 +16,20 @@
 /*
  * アプリ全体で使う色。コンポーネントの CSS は 16 進の色を直書きせず、これを参照する。
  * ダークモードの値は下の @media で上書きする（コンポーネント側で切り替えない）。
+ *
+ * 文字の色は背景とのコントラスト比 4.5 以上（WCAG AA）にする。E2E の axe 検査で確認している。
+ *   --color-accent / --color-accent-hover           … リンク等の「文字」。背景に合わせてライト・ダークで変える
+ *   --color-accent-fill / --color-accent-fill-hover … 白い文字を載せる「背景」（送信ボタン）。ライト・ダーク共通
+ * ダークでは、暗い背景の上の文字には明るい色、白い文字の背景には暗い色が要るので、文字用と背景用を分けている。
  */
 :root {
   --color-surface: #ffffff;
   --color-border: #d0d7de;
   --color-text-muted: #57606a;
-  --color-accent: #646cff;
-  --color-accent-hover: #535bf2;
+  --color-accent: #5860ff; /* 白との比 4.63 */
+  --color-accent-hover: #3d47ff; /* 白との比 5.93 */
+  --color-accent-fill: #5860ff; /* 白い文字との比 4.63 */
+  --color-accent-fill-hover: #3d47ff; /* 白い文字との比 5.93 */
   --color-error: #cf222e;
 }
 
@@ -31,17 +38,19 @@
     --color-surface: #1e1e1e;
     --color-border: #3d444d;
     --color-text-muted: #9198a1;
+    --color-accent: #787fff; /* #1e1e1e との比 4.98、#242424 との比 4.64 */
+    --color-accent-hover: #a3a8ff; /* #1e1e1e との比 7.62 */
     --color-error: #ff7b72;
   }
 }
 
 a {
   font-weight: 500;
-  color: #646cff;
+  color: var(--color-accent);
   text-decoration: inherit;
 }
 a:hover {
-  color: #535bf2;
+  color: var(--color-accent-hover);
 }
 
 body {
@@ -67,7 +76,7 @@ button {
   transition: border-color 0.25s;
 }
 button:hover {
-  border-color: #646cff;
+  border-color: var(--color-accent);
 }
 button:focus,
 button:focus-visible {
@@ -78,9 +87,6 @@ button:focus-visible {
   :root {
     color: #213547;
     background-color: #ffffff;
-  }
-  a:hover {
-    color: #747bff;
   }
   button {
     background-color: #f9f9f9;

@@ -21,7 +21,8 @@ React 19 + Vite で作った、ログインまわりの画面とクライアン�
 - React 19（React Compiler 有効）
 - Vite 7
 - React Router 7
-- Vitest 5 + Testing Library + jsdom
+- Vitest 5 + Testing Library + jsdom（単体・結合テスト）
+- Playwright + axe（ブラウザでの E2E とアクセシビリティ検査）
 - ESLint 10
 
 JavaScript（JSX）のみで、TypeScript は使っていません。
@@ -61,6 +62,8 @@ http://localhost:5173 を開き、次のテスト用アカウントでログイ�
 | `npm run lint` | ESLint |
 | `npm test` | テスト（ファイル変更を監視して再実行） |
 | `npm run test:run` | テストを 1 回だけ実行 |
+| `npm run test:coverage` | テストとカバレッジ（`coverage/index.html`） |
+| `npm run test:e2e` | ブラウザでの E2E とアクセシビリティ検査（初回は `npx playwright install chromium`） |
 
 ## 開発用の環境変数
 
@@ -115,6 +118,7 @@ src/
   styles/       複数画面で共有する CSS
 dev/
   mockApi.js    開発サーバー専用のモック API（Vite プラグイン）
+e2e/            Playwright の E2E・アクセシビリティ検査
 ```
 
 テストは対象と同じディレクトリに `*.test.js(x)` として置いています。
