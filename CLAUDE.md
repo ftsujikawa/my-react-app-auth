@@ -266,7 +266,10 @@ public/               # そのまま配信される静的ファイル
 
 - `check-conventions.mjs`（Edit / Write の後）：`index.css` 以外の CSS の 16 進の色（白 `#fff` / `#ffffff` は例外）と `prefers-color-scheme`、`src/` のコード（テスト・`src/test/`・`paths.js` を除く）のパスの直書き（`'/login'` など）を検出する。`PATHS` にパスを足したら、スクリプトの `PATH_LITERAL` にも足す
 - `lint-edited-file.mjs`（Edit / Write の後）：編集した `.js` / `.jsx` / `.mjs` に ESLint をかける。全体の `npm run lint` の代わりではない
-- `guard-git.mjs`（Bash の前）：`git push` の強制（`--force` / `-f` / `--force-with-lease` / `+refspec`）、`git add -f`、`.env*` と `.claude/settings.local.json` の `git add` を止める（公開リポジトリのため）。どうしても必要なときはユーザーが手で実行する
+- `guard-git.mjs`（Bash / PowerShell の前）：`git push` の強制（`--force` / `-f` / `--force-with-lease` / `+refspec`）、`git add -f`、`.env*` と `.claude/settings.local.json` の `git add` を止める（公開リポジトリのため）。`git.exe` や `& git …` も対象。どうしても必要なときはユーザーが手で実行する
+  - `onFailure: "block"` を付けているので、スクリプトが失敗する（起動できない・壊れた入力）と Bash / PowerShell のコマンドがすべて止まる。素通りさせないためだが、止まったら Edit ツールで直す（Bash は使えない）
+  - `.env*` は `.gitignore` にも入れてある（`.env.example` だけはコミットできる）。`git add -A` / `git add .` はフックでは止めないので、`.gitignore` が最後の守り
+  - 設定ファイルを書き換えた直後の同じ応答内のコマンドには、新しい設定がまだ効いていないことがある。フックの動作確認は応答を分けて行う
 
 ## 作業の進め方
 

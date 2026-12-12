@@ -1,18 +1,25 @@
-// PreToolUse（Bash）: 公開リポジトリで取り返しのつかない git 操作を止める。
+// PreToolUse（Bash / PowerShell）: 公開リポジトリで取り返しのつかない git 操作を止める。
 // - git push の強制（--force / -f / --force-with-lease / +refspec）
 // - 秘密情報になりうるファイルの git add（.env*、.claude/settings.local.json）と、git add -f
 // 止めたいときは permissionDecision: "deny" を返す（理由は Claude に伝わる）。
+// このスクリプトが失敗したとき（起動できない・入力が壊れている等）は、settings.json の
+// onFailure: "block" によりコマンドを止める（失敗で素通りさせない）。
 import { readFileSync } from 'node:fs'
 
 const input = JSON.parse(readFileSync(0, 'utf8') || '{}')
 const command = input.tool_input?.command ?? ''
 
-// && ; | 改行 で区切った各コマンドを個別に見る
+// && || ; | 改行 で区切った各コマンドを個別に見る（bash と PowerShell で共通の区切り）
 const segments = command.split(/&&|\|\||[;|\n]/).map((s) => s.trim())
+
+// git / git.exe / C:\...\git.exe（PowerShell の呼び出し演算子 `& git …` の & は別の語になる）。
+// & 'C:\Program Files\Git\cmd\git.exe' のように引用符で囲んだパスは、空白で分けた最後の語の引用符を外して見る
+const GIT = /^(.*[\\/])?git(\.exe)?$/i
+const unquote = (w) => w.replace(/^['"]|['"]$/g, '')
 
 function reasonFor(segment) {
   const words = segment.split(/\s+/)
-  const gitAt = words.indexOf('git')
+  const gitAt = words.findIndex((w) => GIT.test(unquote(w)))
   if (gitAt === -1) return null
   // git -C dir push … のようなグローバルオプションを飛ばす
   let i = gitAt + 1
