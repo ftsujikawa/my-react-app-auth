@@ -270,6 +270,8 @@ public/               # そのまま配信される静的ファイル
 
 機械的に確かめられる規約は、Claude Code のフック（スクリプトは [.claude/hooks/](.claude/hooks/)、Node で動く）で自動チェックしている。違反は Claude に返され、その場で直す。
 
+- 登録は `"command": "node"` と `"args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/….mjs"]` の形にしている（シェルを通さず node を直接起動する）。`"node \"$CLAUDE_PROJECT_DIR/…\""` のようにシェルを通すと、Git Bash の無い Windows では PowerShell で動いて `$CLAUDE_PROJECT_DIR` が空になり、スクリプトが見つからない（ガードはすべてのコマンドを止めてしまう）。この形は [.claude/hooks/settings.test.js](.claude/hooks/settings.test.js) で確かめている。`args` に対応していない古い Claude Code ではフックが動かない
+
 - `check-conventions.mjs`（Edit / Write の後）：`index.css` 以外の CSS の 16 進の色（白 `#fff` / `#ffffff` は例外）と `prefers-color-scheme`、`src/` のコード（テスト・`src/test/`・`paths.js` を除く）のパスの直書き（`'/login'` など）を検出する。指摘するパスの一覧は `src/paths.js` を読み込んで `PATHS` の値から作るので、`PATHS` にパスを足せば自動で対象になる（`/` だけの `PATHS.root` は除く）。`paths.js` が無い・読み込めないときはパスの確認だけを飛ばす。`paths.js` は副作用の無い定数だけにしておく（フックが編集のたびに実行するため）
   - コメントの中は見ない。CSS は `/* */` を取り除き（文字列の中の `/*` は除く）、JS は espree（ESLint の字句解析器。直接の依存ではなく eslint と一緒に入る）で字句に分け、文字列・テンプレートリテラル・JSX の属性値だけを見る。正規表現・タグの間の文字も対象外。閉じていない文字列など字句に分けられないファイルはパスを調べない（ESLint のフックが構文エラーを返す）
 - `lint-edited-file.mjs`（Edit / Write の後）：編集した `.js` / `.jsx` / `.mjs` に ESLint をかける。全体の `npm run lint` の代わりではない。エラーは止めて直させる（同じファイルの警告も一緒に出る）。警告だけのときは止めず、additional context で伝える（ESLint・`npm run lint`・CI は警告では落ちず、`react-hooks/exhaustive-deps` のように意図して従わないこともあるため）。意図した警告でなければ直す。`eslint.config.js` は `.mjs` にも基本のルールを当て、`.claude/hooks/` には Node のグローバルを与えているので、フックのスクリプト自体も lint される
