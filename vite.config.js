@@ -25,8 +25,9 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: 'jsdom',
       setupFiles: ['./src/setupTests.js'],
-      // e2e/ は Playwright のテスト（npm run test:e2e）なので Vitest では実行しない
-      exclude: [...configDefaults.exclude, 'e2e/**'],
+      // e2e/ は Playwright のテスト（npm run test:e2e）なので Vitest では実行しない。
+      // *.eslint.test.js は ESLint を起動して遅いので、npm run test:hooks（vitest.hooks.config.js）で単独で走らせる
+      exclude: [...configDefaults.exclude, 'e2e/**', '.claude/hooks/**/*.eslint.test.js'],
       coverage: {
         provider: 'v8',
         include: ['src/**/*.{js,jsx}', 'dev/**/*.js'],

@@ -27,8 +27,8 @@ export default defineConfig([
     },
   },
   {
-    // Node.js 上で動く設定ファイルと開発用モック
-    files: ['vite.config.js', 'playwright.config.js', 'dev/**/*.js'],
+    // Node.js 上で動く設定ファイル・開発用モック・Claude Code のフックのテスト
+    files: ['vite.config.js', 'playwright.config.js', 'dev/**/*.js', '.claude/hooks/**/*.js'],
     languageOptions: {
       globals: globals.node,
     },

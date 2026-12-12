@@ -24,7 +24,8 @@ round=1
 while [ "$round" -le "$ROUNDS" ]; do
   j=1
   while [ "$j" -le "$PARALLEL" ]; do
-    sh -c "$CMD" >"$OUT/r$round-$j.log" 2>&1 &
+    # 終了コードをログの最後に残す（集計行に「failed」が出ない失敗もあるため。下の判定を参照）
+    { sh -c "$CMD"; echo "__EXIT__=$?"; } >"$OUT/r$round-$j.log" 2>&1 &
     j=$((j + 1))
   done
   wait
@@ -35,9 +36,11 @@ total=0
 failed=0
 for f in "$OUT"/*.log; do
   total=$((total + 1))
-  # 成功 = 集計行が「Tests  N passed (N)」だけ。失敗があると「Tests  1 failed | 193 passed」になる。
-  # 集計行が無い（起動に失敗した等）ログも失敗に数える
-  if sed -E 's/\x1b\[[0-9;]*m//g' "$f" | grep -E "^\s*Tests " | grep -q "failed" \
+  # 失敗 = 終了コードが 0 以外、集計行「Tests」に failed がある、集計行が無い（起動に失敗した等）のどれか。
+  # beforeAll のタイムアウトのように、テストは「skipped」でファイルだけが失敗する（Tests 行に failed が出ない）
+  # ことがあるので、終了コードでも判定する
+  if ! grep -q "^__EXIT__=0$" "$f" \
+     || sed -E 's/\x1b\[[0-9;]*m//g' "$f" | grep -E "^\s*Tests " | grep -q "failed" \
      || ! grep -qE "Tests +[0-9]+ passed" "$f"; then
     failed=$((failed + 1))
   fi
@@ -49,5 +52,7 @@ if [ "$failed" -gt 0 ]; then
   sed -E 's/\x1b\[[0-9;]*m//g' "$OUT"/*.log | grep -E "^\s*(×|✘)" | sed -E 's/ [0-9]+ms$//; s/^\s+//' | sort | uniq -c | sort -rn
   echo "--- エラーの種類（回数）"
   sed -E 's/\x1b\[[0-9;]*m//g' "$OUT"/*.log | grep -E "^\s*[A-Za-z]*Error:" | sed -E 's/^\s+//' | cut -c1-100 | sort | uniq -c | sort -rn | head -10
+  echo "--- 失敗したファイル（回数。beforeAll の失敗などテスト名が出ないもの）"
+  sed -E 's/\x1b\[[0-9;]*m//g' "$OUT"/*.log | grep -E "^\s*FAIL " | sed -E 's/^\s+//; s/ \[.*//' | sort | uniq -c | sort -rn | head -10
   echo "ログ: $OUT"
 fi

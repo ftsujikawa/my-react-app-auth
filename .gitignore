@@ -33,3 +33,5 @@ coverage
 playwright-report
 test-results
 blob-report
+# フックのテスト（.claude/hooks/lint-edited-file.test.js）の一時ディレクトリ
+/.hooktest-*

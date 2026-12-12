@@ -23,9 +23,10 @@ npm test          # Vitest（ウォッチモード）
 npm run test:run  # Vitest を 1 回だけ実行
 npm run test:coverage  # Vitest + カバレッジ（coverage/index.html）
 npm run test:e2e  # Playwright の E2E（開発サーバーを 5180 番で自動起動）。初回は npx playwright install chromium
+npm run test:hooks  # Claude Code のフックのテストのうち、ESLint を実際に起動するもの（遅いので通常のテストと分けている）
 ```
 
-変更後は `npm run lint` と `npm run test:run` を通すこと。`main` への push と PR では GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）が Node 22 / 24 で `npm ci` → lint → テスト（Node 22 はカバレッジ付き）→ ビルドを、別ジョブで E2E（Playwright + axe）を実行する。E2E が失敗したらレポートを成果物として 7 日間残す。依存パッケージと Actions の更新は Dependabot（[.github/dependabot.yml](.github/dependabot.yml)、毎週月曜 9:00 JST）が PR を作る。npm のマイナー・パッチは本番用・開発用ごとにまとめ、メジャーは個別 PR。脆弱性アラートとセキュリティ更新も有効。ビルド確認で作った `dist/` は gitignore 済み。
+変更後は `npm run lint` と `npm run test:run` を通すこと。`main` への push と PR では GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）が Node 22 / 24 で `npm ci` → lint → テスト（Node 22 はカバレッジ付き）→ フックのテスト（`test:hooks`）→ ビルドを、別ジョブで E2E（Playwright + axe）を実行する。E2E が失敗したらレポートを成果物として 7 日間残す。依存パッケージと Actions の更新は Dependabot（[.github/dependabot.yml](.github/dependabot.yml)、毎週月曜 9:00 JST）が PR を作る。npm のマイナー・パッチは本番用・開発用ごとにまとめ、メジャーは個別 PR。脆弱性アラートとセキュリティ更新も有効。ビルド確認で作った `dist/` は gitignore 済み。
 
 ## ディレクトリ構成
 
@@ -97,6 +98,11 @@ dev/
 e2e/                  # Playwright の E2E（*.spec.js）。Vitest の対象外
   helpers.js          # resetMock / login / submitLogin など
 playwright.config.js  # E2E の設定（workers: 1、retries: 0、開発サーバー 5180 番）
+vitest.hooks.config.js  # npm run test:hooks 用（.claude/hooks/*.eslint.test.js だけを単独で走らせる）
+.claude/
+  settings.json       # Claude Code のフックの登録
+  hooks/              # フックのスクリプト（*.mjs）とテスト（*.test.js、runHook.js）
+  skills/             # Claude Code のスキル（visual-diff / test-robustness）
 public/               # そのまま配信される静的ファイル
 ```
 
@@ -209,7 +215,7 @@ public/               # そのまま配信される静的ファイル
 
 ## テストの書き方
 
-- テストは 3 層：① Vitest の単体・結合テスト（`src/**/*.test.*`、jsdom）② モック API のテスト（`dev/*.test.js`、Node 環境。先頭の `// @vitest-environment node`）③ Playwright の E2E（`e2e/*.spec.js`、本物のブラウザ）。
+- テストは 3 層：① Vitest の単体・結合テスト（`src/**/*.test.*`、jsdom）② モック API のテスト（`dev/*.test.js`、Node 環境。先頭の `// @vitest-environment node`）③ Playwright の E2E（`e2e/*.spec.js`、本物のブラウザ）。ほかに Claude Code のフックのテスト（`.claude/hooks/*.test.js`、Node 環境。下の「フック」を参照）がある。
 - テストファイルは対象と同じディレクトリに `*.test.jsx`（JSX を含まないものは `*.test.js`）で置く。
 - API クライアントのテストは `vi.stubGlobal('fetch', ...)` で fetch を差し替える。画面のテストでは `vi.mock('../api/auth.js', ...)` で API 関数ごと差し替え、通信には触れない。
 - **ただし API 関数ごと差し替えると、`apiFetch()` の 401 通知・セッションの世代の経路を通らない**（実際にこれで不具合を見逃した）。`AuthProvider` と API の連携は [src/auth/session.integration.test.jsx](src/auth/session.integration.test.jsx) で、`fetch` だけを差し替えて本物の `auth.js` → `apiFetch()` を通して確認する。認証・セッションまわりの挙動を足したら、ここにも結合テストを足す。
@@ -270,6 +276,12 @@ public/               # そのまま配信される静的ファイル
   - `onFailure: "block"` を付けているので、スクリプトが失敗する（起動できない・壊れた入力）と Bash / PowerShell のコマンドがすべて止まる。素通りさせないためだが、止まったら Edit ツールで直す（Bash は使えない）
   - `.env*` は `.gitignore` にも入れてある（`.env.example` だけはコミットできる）。`git add -A` / `git add .` はフックでは止めないので、`.gitignore` が最後の守り
   - 設定ファイルを書き換えた直後の同じ応答内のコマンドには、新しい設定がまだ効いていないことがある。フックの動作確認は応答を分けて行う
+
+**フックのテスト**（`.claude/hooks/*.test.js`）
+- フックと同じように node でスクリプトを起動し、標準入力に JSON を渡して、出力と終了コードを確かめる（[.claude/hooks/runHook.js](.claude/hooks/runHook.js)）。スクリプトを変えたら、ここにケースを足す。
+- `check-conventions` は一時ディレクトリをプロジェクトに見立てる（`CLAUDE_PROJECT_DIR` を差し替える）。`lint-edited-file` は本物の ESLint と設定を使うので、プロジェクトの中に一時ディレクトリ `.hooktest-*`（gitignore 済み）を作って消す。
+- **ESLint を実際に起動するケースは `*.eslint.test.js` に分け、通常の `npm run test:run` から外している**（`npm run test:hooks`、[vitest.hooks.config.js](vitest.hooks.config.js)）。ESLint の起動に 1.5 秒ほどかかり、ほかのテストと CPU を取り合うと、1 件ずつでは 5 秒、beforeAll でまとめて同時に走らせても 10 秒の制限を超えたため（4 並列 × 5 回で全滅）。単独なら 3 秒弱。CI では別の手順で走らせる。
+- セルフレビューで見つけた既知の問題は `it.fails` で今の（誤った）動きを記録してある。直したらそのテストが落ちるので、`it` に変える。`it.fails` はタイムアウトでも「期待どおり失敗」になるので、時間のかかる処理は beforeAll で済ませ、テストの中では結果を確かめるだけにする。
 
 ## 作業の進め方
 
