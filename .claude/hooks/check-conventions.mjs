@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const input = JSON.parse(readFileSync(0, 'utf8') || '{}')
 const file = input.tool_input?.file_path ?? input.tool_response?.filePath
@@ -92,8 +93,26 @@ function stringTokens(code) {
   )
 }
 
-if (isAppCode) {
-  const PATH_LITERAL = /['"`](\/login|\/forgot-password|\/reset-password|\/window-size)(?=['"`?#/])/g
+// 直書きを指摘するパスの一覧を、プロジェクトの src/paths.js の PATHS から作る（パスを足しても写す必要が無い）。
+// / だけのもの（PATHS.root）はあらゆる文字列に当たってしまうので除く。
+// paths.js は定数だけで副作用が無いので、実行して読み込む。無い・読み込めない（編集の途中で壊れている等）
+// ときは null を返し、パスの確認だけを飛ばす（paths.js が壊れていれば ESLint のフックが指摘する）
+async function loadAppPaths() {
+  try {
+    const { PATHS } = await import(pathToFileURL(path.join(root, 'src', 'paths.js')).href)
+    return Object.values(PATHS ?? {}).filter((p) => typeof p === 'string' && p.startsWith('/') && p !== '/')
+  } catch {
+    return null
+  }
+}
+
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+const appPaths = isAppCode ? await loadAppPaths() : null
+if (appPaths?.length) {
+  // 長いものから並べる（/login と /login-help のように前方が同じでも、長いほうを優先して当てる）
+  const alternatives = [...appPaths].sort((a, b) => b.length - a.length).map(escapeRegExp)
+  const PATH_LITERAL = new RegExp(`['"\`](${alternatives.join('|')})(?=['"\`?#/])`, 'g')
   // 字句に分けられないファイルは調べない（lint-edited-file のフックが構文エラーとして返す）
   for (const token of stringTokens(source) ?? []) {
     for (const m of token.value.matchAll(PATH_LITERAL)) {

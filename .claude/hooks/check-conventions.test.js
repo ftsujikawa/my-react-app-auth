@@ -1,26 +1,42 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { runHook } from './runHook.js'
+import { PROJECT_ROOT, runHook } from './runHook.js'
 
-// 一時ディレクトリをプロジェクトに見立て、そこにファイルを書いてフックを走らせる
+// 本物の src/paths.js（フックはプロジェクトの PATHS から直書きを指摘するパスの一覧を作る）
+const REAL_PATHS_SOURCE = readFileSync(path.join(PROJECT_ROOT, 'src', 'paths.js'), 'utf8')
+
+// 一時ディレクトリをプロジェクトに見立て、そこにファイルを書いてフックを走らせる。
+// paths.js は ES モジュールなので、package.json に "type": "module" を書いておく
+const createdDirs = []
+function makeProject(pathsSource = REAL_PATHS_SOURCE) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'check-conventions-'))
+  createdDirs.push(dir)
+  writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }\n')
+  if (pathsSource !== null) {
+    mkdirSync(path.join(dir, 'src'), { recursive: true })
+    writeFileSync(path.join(dir, 'src', 'paths.js'), pathsSource)
+  }
+  return dir
+}
+
 let projectDir
 
 beforeAll(() => {
-  projectDir = mkdtempSync(path.join(os.tmpdir(), 'check-conventions-'))
+  projectDir = makeProject()
 })
 
 afterAll(() => {
-  rmSync(projectDir, { recursive: true, force: true })
+  for (const dir of createdDirs) rmSync(dir, { recursive: true, force: true })
 })
 
-function check(relPath, content) {
-  const file = path.join(projectDir, relPath)
+function check(relPath, content, dir = projectDir) {
+  const file = path.join(dir, relPath)
   mkdirSync(path.dirname(file), { recursive: true })
   writeFileSync(file, content)
-  return runHook('check-conventions.mjs', { tool_name: 'Write', tool_input: { file_path: file } }, { projectDir })
+  return runHook('check-conventions.mjs', { tool_name: 'Write', tool_input: { file_path: file } }, { projectDir: dir })
 }
 
 describe('check-conventions.mjs', () => {
@@ -99,8 +115,11 @@ describe('check-conventions.mjs', () => {
       expect(check('src/pages/B.jsx', `${code}\n`).status).toBe(0)
     })
 
+    it('src/paths.js 自体は対象外', () => {
+      expect(check('src/paths.js', REAL_PATHS_SOURCE).status).toBe(0)
+    })
+
     it.each([
-      'src/paths.js',
       'src/pages/LoginPage.test.jsx',
       'src/api/auth.test.js',
       'src/test/RouterProbes.jsx',
@@ -142,6 +161,42 @@ describe('check-conventions.mjs', () => {
 
     it('字句に分けられないファイル（閉じていない文字列）はパスを調べない（ESLint のフックが構文エラーを返す）', () => {
       expect(check('src/pages/I.jsx', "navigate('/login')\nconst s = 'unterminated\n").status).toBe(0)
+    })
+  })
+
+  describe('パスの一覧は src/paths.js の PATHS から作る', () => {
+    it('PATHS に足したパスも、スクリプトを変えずに指摘する', () => {
+      const dir = makeProject("export const PATHS = { settings: '/settings' }\n")
+      const { status, stderr } = check('src/pages/A.jsx', "navigate('/settings')\n", dir)
+      expect(status).toBe(2)
+      expect(stderr).toContain("src/pages/A.jsx:1: パス '/settings' を直書きせず、src/paths.js の PATHS を使う")
+    })
+
+    it('PATHS に無いパスは指摘しない', () => {
+      const dir = makeProject("export const PATHS = { settings: '/settings' }\n")
+      expect(check('src/pages/A.jsx', "navigate('/login')\n", dir).status).toBe(0)
+    })
+
+    it('/ だけのもの（PATHS.root）は指摘しない', () => {
+      const dir = makeProject("export const PATHS = { root: '/', a: '/a' }\n")
+      expect(check('src/pages/A.jsx', "navigate('/')\nconst b = <Link to=\"/\">top</Link>\n", dir).status).toBe(0)
+    })
+
+    it('パスの中の正規表現の特殊文字は、文字そのものとして扱う', () => {
+      const dir = makeProject("export const PATHS = { doc: '/a.b' }\n")
+      expect(check('src/pages/A.jsx', "navigate('/axb')\n", dir).status).toBe(0)
+      expect(check('src/pages/B.jsx', "navigate('/a.b')\n", dir).status).toBe(2)
+    })
+
+    it('paths.js が無ければパスの確認だけを飛ばす（CSS の確認は続ける）', () => {
+      const dir = makeProject(null)
+      expect(check('src/pages/A.jsx', "navigate('/login')\n", dir).status).toBe(0)
+      expect(check('src/a.css', '.a { color: #646cff; }\n', dir).status).toBe(2)
+    })
+
+    it('paths.js が読み込めない（編集の途中で壊れている）ときもパスの確認だけを飛ばす', () => {
+      const dir = makeProject("export const PATHS = { login: '/login'\n")
+      expect(check('src/pages/A.jsx', "navigate('/login')\n", dir).status).toBe(0)
     })
   })
 
