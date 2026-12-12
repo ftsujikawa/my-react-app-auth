@@ -1,13 +1,14 @@
 import { Navigate, Outlet, useLocation } from 'react-router'
 import LoadingScreen from '../components/LoadingScreen.jsx'
 import SessionErrorScreen from '../components/SessionErrorScreen.jsx'
+import { PATHS } from '../paths.js'
 import { useAuth } from './AuthContext.js'
 
-const DEFAULT_REDIRECT = '/window-size'
+const DEFAULT_REDIRECT = PATHS.home
 
 /**
  * 未ログイン専用ルート（ログイン画面など）。
- * ログイン中なら、RequireAuth から渡された元のページ（なければ /window-size）へ送る。
+ * ログイン中なら、RequireAuth から渡された元のページ（なければ PATHS.home）へ送る。
  * ログイン成功後の画面遷移もこのリダイレクトで行う（LoginPage 自身は遷移しない）。
  */
 function GuestOnly() {

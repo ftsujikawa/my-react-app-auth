@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router'
 import { useAuth } from '../auth/AuthContext.js'
+import { PATHS } from '../paths.js'
 import './Header.css'
 
 function Header() {
@@ -15,7 +16,7 @@ function Header() {
     try {
       await logout()
       // もう入れないページを履歴に残さないよう置き換える（「戻る」でログイン必須ページへ戻らない）
-      navigate('/login', { replace: true })
+      navigate(PATHS.login, { replace: true })
     } catch {
       setLogoutError('ログアウトに失敗しました。もう一度お試しください')
     } finally {
@@ -26,7 +27,7 @@ function Header() {
   return (
     <header className="header">
       <nav className="header__nav" aria-label="メインナビゲーション">
-        <Link to="/" className="header__brand">
+        <Link to={PATHS.root} className="header__brand">
           my-react-app
         </Link>
 
@@ -34,7 +35,7 @@ function Header() {
         {status === 'unauthenticated' && (
           <ul className="header__links">
             <li>
-              <NavLink to="/login" className="header__link">
+              <NavLink to={PATHS.login} className="header__link">
                 ログイン
               </NavLink>
             </li>
@@ -45,7 +46,7 @@ function Header() {
           <div className="header__menu">
             <ul className="header__links">
               <li>
-                <NavLink to="/window-size" className="header__link">
+                <NavLink to={PATHS.home} className="header__link">
                   ウィンドウサイズ
                 </NavLink>
               </li>

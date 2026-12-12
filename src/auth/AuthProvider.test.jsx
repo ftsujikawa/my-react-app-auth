@@ -8,6 +8,7 @@ import { useAuth } from './AuthContext.js'
 import AuthProvider from './AuthProvider.jsx'
 import { AUTH_CHANNEL_NAME } from './authChannel.js'
 import { AUTO_RETRY_DELAYS_MS } from './autoRetry.js'
+import { deferred, dispatchAfterEffects } from '../test/helpers.js'
 
 vi.mock('../api/auth.js', async (importOriginal) => {
   const actual = await importOriginal()
@@ -61,28 +62,10 @@ async function receive401() {
   vi.unstubAllGlobals()
 }
 
-// イベントを発火する前に、保留中の useEffect を act で済ませる。
-// findBy* は描画（DOM の変化）を待つだけで、その後に走る useEffect（リスナー登録）までは待たない。
-// そのまま発火すると、負荷が高いときに登録前のイベントが捨てられてテストが不安定になる。
-async function dispatchAfterEffects(target, type) {
-  await act(async () => {})
-  await act(async () => {
-    target.dispatchEvent(new Event(type))
-  })
-}
-
 // タブの表示状態を変えて visibilitychange を発火する
 async function changeVisibility(state) {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
   await dispatchAfterEffects(document, 'visibilitychange')
-}
-
-function deferred() {
-  let resolve
-  const promise = new Promise((res) => {
-    resolve = res
-  })
-  return { promise, resolve }
 }
 
 describe('AuthProvider', () => {

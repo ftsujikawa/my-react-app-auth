@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation, useNavigate } from 'react-router'
+import { MemoryRouter } from 'react-router'
 import { AuthError, fetchCurrentUser, login, logout } from './api/auth.js'
 import { confirmPasswordReset, requestPasswordReset } from './api/passwordReset.js'
 import AuthProvider from './auth/AuthProvider.jsx'
 import App from './App.jsx'
+import { dispatchAfterEffects } from './test/helpers.js'
+import { BackButton, CurrentLocation } from './test/RouterProbes.jsx'
 
 vi.mock('./api/auth.js', async (importOriginal) => {
   const actual = await importOriginal()
@@ -19,21 +21,6 @@ vi.mock('./api/passwordReset.js', () => ({
 const USER = { id: 1, email: 'user@example.com' }
 const LOGIN_HEADING = { name: 'ログイン' }
 const WINDOW_SIZE_TEXT = /^ウィンドウの幅: \d+px$/
-
-function CurrentLocation() {
-  const { pathname, search } = useLocation()
-  return <p>現在の URL: {pathname + search}</p>
-}
-
-// ブラウザの「戻る」の代わり
-function BackButton() {
-  const navigate = useNavigate()
-  return (
-    <button type="button" onClick={() => navigate(-1)}>
-      ブラウザの戻る
-    </button>
-  )
-}
 
 /**
  * path: 開くパス。配列なら履歴として扱い、最後の要素を現在のページにする
@@ -73,15 +60,6 @@ async function submitLogin(user) {
   await fillIn(user, screen.getByLabelText('メールアドレス'), USER.email)
   await fillIn(user, screen.getByLabelText('パスワード'), 'password123')
   await user.click(screen.getByRole('button', { name: 'ログイン' }))
-}
-
-// イベントを発火する前に、保留中の useEffect（リスナー登録）を act で済ませる。
-// findBy* は描画を待つだけで effect までは待たないため、そのまま発火すると登録前に捨てられることがある。
-async function dispatchAfterEffects(target, type) {
-  await act(async () => {})
-  await act(async () => {
-    target.dispatchEvent(new Event(type))
-  })
 }
 
 describe('App', () => {

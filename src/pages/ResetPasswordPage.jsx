@@ -1,22 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { AuthError } from '../api/client.js'
-import { useAuth } from '../auth/AuthContext.js'
 import { confirmPasswordReset } from '../api/passwordReset.js'
+import { useAuth } from '../auth/AuthContext.js'
+import { toServerErrorMessage } from '../lib/serverErrorMessage.js'
 import { PASSWORD_MIN_LENGTH, validatePassword } from '../lib/validation.js'
+import { PATHS } from '../paths.js'
 import '../styles/auth-form.css'
 
-// ログイン中のトップ画面（GuestOnly のリダイレクト先と同じ）
-const HOME_PATH = '/window-size'
-
 const SERVER_ERROR_MESSAGES = {
-  network: '通信に失敗しました。ネットワーク接続を確認してください',
   server: 'パスワードの変更に失敗しました。時間をおいて再度お試しください',
-}
-
-function toServerErrorMessage(error) {
-  const kind = error instanceof AuthError ? error.kind : 'server'
-  return SERVER_ERROR_MESSAGES[kind] ?? SERVER_ERROR_MESSAGES.server
 }
 
 function validate({ password, confirmation }) {
@@ -50,7 +43,7 @@ function InvalidLink({ reason }) {
           {INVALID_LINK_MESSAGES[reason]}
         </p>
         <p className="auth-form__footer">
-          <Link to="/forgot-password" className="auth-form__link">
+          <Link to={PATHS.forgotPassword} className="auth-form__link">
             再設定を申請し直す
           </Link>
         </p>
@@ -71,7 +64,7 @@ function Completed({ signedIn }) {
             : '新しいパスワードでログインしてください。'}
         </p>
         <p className="auth-form__footer">
-          <Link to={signedIn ? HOME_PATH : '/login'} className="auth-form__link">
+          <Link to={signedIn ? PATHS.home : PATHS.login} className="auth-form__link">
             {signedIn ? 'トップへ' : 'ログイン画面へ'}
           </Link>
         </p>
@@ -151,7 +144,7 @@ function ResetPasswordPage() {
       if (error instanceof AuthError && error.kind === 'invalid_token') {
         setTokenInvalid(true)
       } else {
-        setServerError(toServerErrorMessage(error))
+        setServerError(toServerErrorMessage(error, SERVER_ERROR_MESSAGES))
       }
       setSubmitting(false)
     }

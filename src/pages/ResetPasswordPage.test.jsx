@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { AuthError } from '../api/client.js'
 import { confirmPasswordReset } from '../api/passwordReset.js'
 import { AuthContext } from '../auth/AuthContext.js'
 import ResetPasswordPage from './ResetPasswordPage.jsx'
+import { deferred } from '../test/helpers.js'
+import { BackButton, CurrentLocation } from '../test/RouterProbes.jsx'
 
 vi.mock('../api/passwordReset.js', () => ({
   requestPasswordReset: vi.fn(),
@@ -18,20 +20,6 @@ const INVALID_LINK_MESSAGE =
   'リンクが無効か、有効期限が切れています。もう一度再設定を申請してください。'
 const MISSING_TOKEN_MESSAGE =
   'このページはメールのリンクから開いてください。リンクを開き直すか、再設定を申請し直してください。'
-
-function CurrentLocation() {
-  const { pathname, search } = useLocation()
-  return <p>現在の URL: {pathname + search}</p>
-}
-
-function BackButton() {
-  const navigate = useNavigate()
-  return (
-    <button type="button" onClick={() => navigate(-1)}>
-      戻る
-    </button>
-  )
-}
 
 /**
  * entries: 履歴（最後が現在のページ）。文字列なら 1 件だけ
@@ -51,7 +39,7 @@ function setup(entries = `/reset-password?token=${TOKEN}`, { status = 'unauthent
           <Route path="/previous" element={<p>前のページ</p>} />
         </Routes>
         <CurrentLocation />
-        <BackButton />
+        <BackButton label="戻る" />
       </MemoryRouter>
     </AuthContext>,
   )
@@ -65,14 +53,6 @@ const getSubmit = () => screen.getByRole('button', { name: 'パスワードを�
 async function fill(user, password, confirmation = password) {
   await user.type(getPassword(), password)
   await user.type(getConfirmation(), confirmation)
-}
-
-function deferred() {
-  let resolve
-  const promise = new Promise((res) => {
-    resolve = res
-  })
-  return { promise, resolve }
 }
 
 describe('ResetPasswordPage', () => {

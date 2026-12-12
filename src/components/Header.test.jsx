@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { AuthContext } from '../auth/AuthContext.js'
 import Header from './Header.jsx'
+import { deferred } from '../test/helpers.js'
 
 const USER = { id: 1, email: 'user@example.com' }
 
@@ -30,14 +31,6 @@ function renderAt(path, auth) {
 
 const authenticated = { status: 'authenticated', user: USER }
 const unauthenticated = { status: 'unauthenticated' }
-
-function deferred() {
-  let resolve
-  const promise = new Promise((res) => {
-    resolve = res
-  })
-  return { promise, resolve }
-}
 
 describe('Header', () => {
   it('アプリ名は / へのリンク', () => {

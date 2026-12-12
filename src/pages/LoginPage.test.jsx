@@ -7,6 +7,7 @@ import { AuthContext } from '../auth/AuthContext.js'
 import AuthProvider from '../auth/AuthProvider.jsx'
 import GuestOnly from '../auth/GuestOnly.jsx'
 import LoginPage from './LoginPage.jsx'
+import { deferred } from '../test/helpers.js'
 
 // API 呼び出し（fetch）は auth.test.js で検証する。ここでは API 関数だけ差し替え、
 // AuthProvider と GuestOnly は本物を使う（ログイン成功後の遷移は GuestOnly が行うため）。
@@ -46,14 +47,6 @@ async function setup() {
 async function fillValid(user, email, password) {
   await user.type(email, VALID_EMAIL)
   await user.type(password, VALID_PASSWORD)
-}
-
-function deferred() {
-  let resolve
-  const promise = new Promise((res) => {
-    resolve = res
-  })
-  return { promise, resolve }
 }
 
 describe('LoginPage', () => {

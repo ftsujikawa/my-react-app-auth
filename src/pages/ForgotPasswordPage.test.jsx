@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { AuthError } from '../api/client.js'
 import { requestPasswordReset } from '../api/passwordReset.js'
 import ForgotPasswordPage from './ForgotPasswordPage.jsx'
+import { deferred } from '../test/helpers.js'
 
 vi.mock('../api/passwordReset.js', () => ({
   requestPasswordReset: vi.fn(),
@@ -29,14 +30,6 @@ function setup() {
     email: screen.getByLabelText('メールアドレス'),
     submit: screen.getByRole('button', { name: '再設定リンクを送信' }),
   }
-}
-
-function deferred() {
-  let resolve
-  const promise = new Promise((res) => {
-    resolve = res
-  })
-  return { promise, resolve }
 }
 
 describe('ForgotPasswordPage', () => {

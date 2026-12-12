@@ -33,8 +33,13 @@ src/
   App.jsx             # ルート定義（<Routes>）。Router と AuthProvider は持たない
   App.test.jsx        # ルーティング・アクセス制御のテスト（MemoryRouter + AuthProvider、API はモック）
   App.css             # 未使用（テンプレート由来）
-  index.css           # グローバルスタイル（色・フォント・ボタン等。レイアウトは持たない）
+  index.css           # グローバルスタイル。アプリ全体の色（--color-*、ダークモード含む）もここで定義
+  paths.js            # アプリ内のパス（PATHS）。ルート定義・リンク・リダイレクトはここを参照する
+  paths.test.js
   setupTests.js       # Vitest のセットアップ（jest-dom matcher と cleanup）
+  test/
+    helpers.js        # テスト用ヘルパー（deferred / dispatchAfterEffects）
+    RouterProbes.jsx  # テスト用コンポーネント（CurrentLocation / BackButton）
   api/
     client.js         # API 共通処理 apiFetch()（Cookie 付与・通信エラー変換・401 通知・セッションの世代）と AuthError
     client.test.js
@@ -50,7 +55,7 @@ src/
     authChannel.js    # 他タブとの共有に使う BroadcastChannel の名前（AUTH_CHANNEL_NAME）
     session.integration.test.jsx  # AuthProvider + 本物の API クライアントの結合テスト（2 タブ含む）
     RequireAuth.jsx   # ログイン必須ルート（未ログインなら /login へ、from 付き）
-    GuestOnly.jsx     # 未ログイン専用ルート（ログイン中なら from か /window-size へ）
+    GuestOnly.jsx     # 未ログイン専用ルート（ログイン中なら from か PATHS.home へ）
   components/
     LoadingScreen.jsx # 「読み込み中…」表示（ログイン状態の判定中に使う）
     SessionErrorScreen.jsx   # ログイン状態を判定できなかったときのエラー表示、自動再試行のカウントダウン、「再試行」
@@ -64,6 +69,8 @@ src/
   lib/
     validation.js     # 入力チェック（validateEmail / validatePassword、PASSWORD_MIN_LENGTH）
     validation.test.js
+    serverErrorMessage.js    # API の失敗を画面の文言に変える（toServerErrorMessage、共通の通信エラー文言）
+    serverErrorMessage.test.js
   pages/
     LoginPage.jsx     # ログイン画面（バリデーション → useAuth().login()。遷移は GuestOnly が行う）
     LoginPage.css     # ログイン画面固有のスタイル（パスワード表示切替・オプション行）
@@ -178,8 +185,11 @@ public/               # そのまま配信される静的ファイル
 - `react-hooks` の recommended ルールに従う。`useEffect` で購読・イベント登録をしたら必ずクリーンアップを返す。
 - **`useMemo` / `useCallback` / `React.memo` は原則書かない**。React Compiler が自動でメモ化する。レンダー中の副作用や props・state の直接変更はコンパイラの前提を壊すので禁止。
 - 書式：新しく書くコードはセミコロンなし・シングルクォート（`main.jsx` と `pages/` に合わせる）。`App.jsx` は旧来の書式が混在しているが、差分を小さくするため書式だけの修正はしない。Prettier は未導入。
-- CSS：コンポーネント専用の CSS ファイルを作り、BEM 風のクラス名（例 `login__toggle`）で他と衝突させない。色は CSS 変数で定義し、`prefers-color-scheme: dark` で切り替える。
-- 認証系の画面（カード型のフォーム）は [src/styles/auth-form.css](src/styles/auth-form.css) の `.auth-form` / `.auth-form__*` を使う。画面固有の要素だけ画面の CSS に書き、色は `--auth-*` 変数を参照する（例：`LoginPage.css` のパスワード表示切替）。見出しが長い画面は `auth-form__title--compact` を付ける。
+- CSS：コンポーネント専用の CSS ファイルを作り、BEM 風のクラス名（例 `login__toggle`）で他と衝突させない。
+- **色は [src/index.css](src/index.css) の `--color-*`（`surface` / `border` / `text-muted` / `accent` / `accent-hover` / `error`）を使い、コンポーネントの CSS に 16 進の色やダークモードの `@media` を書かない**。ダークモードの値は `index.css` で一度だけ上書きしている。新しい色が必要なら `index.css` に変数を足す（例外：常に白の送信ボタンの文字色。`index.css` 冒頭のテンプレート由来の基本スタイルは未整理）。
+- 認証系の画面（カード型のフォーム）は [src/styles/auth-form.css](src/styles/auth-form.css) の `.auth-form` / `.auth-form__*` を使う。画面固有の要素だけ画面の CSS に書く（例：`LoginPage.css` のパスワード表示切替）。見出しが長い画面は `auth-form__title--compact` を付ける。
+- **パスは [src/paths.js](src/paths.js) の `PATHS` を使い、`'/login'` などを直書きしない**（ルート定義・`<Link>`・`navigate()`・リダイレクトすべて）。
+- API の失敗を画面に出すときは [src/lib/serverErrorMessage.js](src/lib/serverErrorMessage.js) の `toServerErrorMessage(error, messages)` を使う。画面ごとの文言（`server` は必須）だけを渡し、通信エラーの文言は共通のものを使う。
 - 共通 CSS をいじるときは、全認証画面の見た目が変わる。見た目を変えない整理なら、変更前後のスクリーンショット比較で確認する（ヘッドレス Chrome は幅 500px 未満にできない点に注意）。
 - アクセシビリティ：入力欄は `<label htmlFor>` で関連付け、エラー時は `aria-invalid` と `aria-describedby` を付ける。
 
@@ -197,6 +207,7 @@ public/               # そのまま配信される静的ファイル
   - API の 401 は、`fetch` を 401 を返すスタブにして本物の `apiFetch()` を `act` 内で呼んで再現する。
   - タブ復帰は `Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })` の後に `visibilitychange` を発火し（下の `dispatchAfterEffects` を使う）、`afterEach` で `delete document.visibilityState` して戻す。
 - **`findBy*` の直後に DOM イベント（`visibilitychange` / `online` など）を発火するときは、先に `await act(async () => {})` で保留中の `useEffect` を済ませる**（テスト内の `dispatchAfterEffects()`）。`findBy*` は描画を待つだけで、リスナーを登録する effect の実行までは待たないため、負荷が高いと登録前にイベントが捨てられて不安定になる（実際に 40 回中数回失敗していた）。`render()` 直後は `act` 内なので不要。
+- **テスト用の共通ヘルパーは [src/test/helpers.js](src/test/helpers.js)（`deferred()`、`dispatchAfterEffects()`）と [src/test/RouterProbes.jsx](src/test/RouterProbes.jsx)（`<CurrentLocation />`、`<BackButton label />`）にある。テストファイルにコピーせず import する**。関数とコンポーネントを同じ `.jsx` に混ぜると react-refresh のルールに反するのでファイルを分けている。
 - 画面遷移・アクセス制御の結合テスト（`App.test.jsx`）では、入力は `user.type()` ではなく `user.click()` + `user.paste()`（テスト内の `fillIn()`）を使う。1 文字ごとに App 全体が再描画され、負荷が高いと 5 秒のタイムアウトを超えるため。入力欄の挙動は各画面のテストで `user.type()` を使って確認する。
 - テストのタイムアウト（5 秒）は延ばさない。遅いテストは原因を直す。
 - 不安定さの確認は、全体テストを 4 並列 × 5 回（計 20 回）実行して失敗数を数える（1 回の実行では再現しにくい）。

@@ -58,6 +58,15 @@ const applyServerUser = (user) => (prev) => {
   return authenticated(user)
 }
 
+/**
+ * /me による判定を最初からやり直す（自動再試行の回数も数え直す）。
+ * 「再試行」ボタン（retry）と online イベントで共通に使う。setAttempt を増やすと /me の effect が再実行される。
+ */
+function restartSessionCheck(setState, setAttempt) {
+  setState(loading())
+  setAttempt((prev) => prev + 1)
+}
+
 function AuthProvider({ children }) {
   const [state, setState] = useState(() => loading())
   // 増やすと下の effect が再実行され、/me を呼び直す
@@ -89,11 +98,8 @@ function AuthProvider({ children }) {
     }
   }, [attempt])
 
-  // 手動の再試行（「再試行」ボタン・online イベント）。自動再試行の回数も数え直す
-  const retry = () => {
-    setState(loading())
-    setAttempt((prev) => prev + 1)
-  }
+  // 手動の再試行（「再試行」ボタン）
+  const retry = () => restartSessionCheck(setState, setAttempt)
 
   // エラー中は、待ち時間を延ばしながら自動で再試行する（回数を使い切ったら nextRetryAt が null になり止まる）
   useEffect(() => {
@@ -114,10 +120,7 @@ function AuthProvider({ children }) {
     if (state.status !== 'error') {
       return
     }
-    const handleOnline = () => {
-      setState(loading())
-      setAttempt((prev) => prev + 1)
-    }
+    const handleOnline = () => restartSessionCheck(setState, setAttempt)
     window.addEventListener('online', handleOnline)
     return () => {
       window.removeEventListener('online', handleOnline)

@@ -7,6 +7,7 @@ import LoginPage from './pages/LoginPage.jsx'
 import ResetPasswordPage from './pages/ResetPasswordPage.jsx'
 import WindowSizePage from './pages/WindowSizePage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
+import { PATHS } from './paths.js'
 
 // Router 本体（BrowserRouter）と AuthProvider は main.jsx 側に置く。
 // テストでは MemoryRouter と（API をモックした）AuthProvider で包む。
@@ -14,15 +15,15 @@ function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route path="/" element={<Navigate to="/login" replace />} />
+        <Route path={PATHS.root} element={<Navigate to={PATHS.login} replace />} />
         <Route element={<GuestOnly />}>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path={PATHS.login} element={<LoginPage />} />
+          <Route path={PATHS.forgotPassword} element={<ForgotPasswordPage />} />
         </Route>
         {/* メールのリンクから開くので、ログイン中でも表示する */}
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path={PATHS.resetPassword} element={<ResetPasswordPage />} />
         <Route element={<RequireAuth />}>
-          <Route path="/window-size" element={<WindowSizePage />} />
+          <Route path={PATHS.home} element={<WindowSizePage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>

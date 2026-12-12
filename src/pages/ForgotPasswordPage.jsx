@@ -1,18 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { AuthError } from '../api/client.js'
 import { requestPasswordReset } from '../api/passwordReset.js'
+import { toServerErrorMessage } from '../lib/serverErrorMessage.js'
 import { validateEmail } from '../lib/validation.js'
+import { PATHS } from '../paths.js'
 import '../styles/auth-form.css'
 
 const SERVER_ERROR_MESSAGES = {
-  network: '通信に失敗しました。ネットワーク接続を確認してください',
   server: '送信に失敗しました。時間をおいて再度お試しください',
-}
-
-function toServerErrorMessage(error) {
-  const kind = error instanceof AuthError ? error.kind : 'server'
-  return SERVER_ERROR_MESSAGES[kind] ?? SERVER_ERROR_MESSAGES.server
 }
 
 /** パスワード再設定の申請画面。メールアドレス宛てに再設定用リンクを送る */
@@ -49,7 +44,7 @@ function ForgotPasswordPage() {
       await requestPasswordReset(trimmed)
       setSentTo(trimmed)
     } catch (requestError) {
-      setServerError(toServerErrorMessage(requestError))
+      setServerError(toServerErrorMessage(requestError, SERVER_ERROR_MESSAGES))
     } finally {
       setSubmitting(false)
     }
@@ -73,7 +68,7 @@ function ForgotPasswordPage() {
             別のアドレスで再送信する
           </button>
           <p className="auth-form__footer">
-            <Link to="/login" className="auth-form__link">
+            <Link to={PATHS.login} className="auth-form__link">
               ログイン画面へ戻る
             </Link>
           </p>
@@ -124,7 +119,7 @@ function ForgotPasswordPage() {
         </button>
 
         <p className="auth-form__footer">
-          <Link to="/login" className="auth-form__link">
+          <Link to={PATHS.login} className="auth-form__link">
             ログイン画面へ戻る
           </Link>
         </p>

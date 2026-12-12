@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { AuthError } from '../api/auth.js'
 import { useAuth } from '../auth/AuthContext.js'
+import { toServerErrorMessage } from '../lib/serverErrorMessage.js'
 import { validateEmail, validatePassword } from '../lib/validation.js'
+import { PATHS } from '../paths.js'
 import '../styles/auth-form.css'
 import './LoginPage.css'
 
 const SERVER_ERROR_MESSAGES = {
   invalid_credentials: 'メールアドレスまたはパスワードが正しくありません',
-  network: '通信に失敗しました。ネットワーク接続を確認してください',
   server: 'ログインに失敗しました。時間をおいて再度お試しください',
 }
 
@@ -29,11 +29,6 @@ function validate({ email, password }) {
 const SIGN_OUT_NOTICES = {
   expired: 'セッションの有効期限が切れました。もう一度ログインしてください',
   other_tab: '別のタブでログアウトしました。続けるにはもう一度ログインしてください',
-}
-
-function toServerErrorMessage(error) {
-  const kind = error instanceof AuthError ? error.kind : 'server'
-  return SERVER_ERROR_MESSAGES[kind] ?? SERVER_ERROR_MESSAGES.server
 }
 
 // GuestOnly ルートの下で使う。ログインに成功すると認証状態が変わり、GuestOnly が画面遷移させる。
@@ -78,7 +73,7 @@ function LoginPage() {
       })
       // 成功時はこのコンポーネントがアンマウントされるので、submitting は戻さない
     } catch (error) {
-      setServerError(toServerErrorMessage(error))
+      setServerError(toServerErrorMessage(error, SERVER_ERROR_MESSAGES))
       setSubmitting(false)
     }
   }
@@ -161,7 +156,7 @@ function LoginPage() {
             />
             ログイン状態を保持する
           </label>
-          <Link to="/forgot-password" className="auth-form__link">
+          <Link to={PATHS.forgotPassword} className="auth-form__link">
             パスワードをお忘れですか？
           </Link>
         </div>

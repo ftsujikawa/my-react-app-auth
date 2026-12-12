@@ -1,10 +1,6 @@
+/* 色は index.css の --color-* を使う */
 .header {
-  --header-border: #d0d7de;
-  --header-text-muted: #57606a;
-  --header-accent: #646cff;
-  --header-error: #cf222e;
-
-  border-bottom: 1px solid var(--header-border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .header__nav {
@@ -41,18 +37,18 @@
   display: inline-block;
   padding: 4px 0;
   border-bottom: 2px solid transparent;
-  color: var(--header-text-muted);
+  color: var(--color-text-muted);
   font-weight: 500;
   white-space: nowrap;
 }
 
 .header__link:hover {
-  color: var(--header-accent);
+  color: var(--color-accent);
 }
 
 /* NavLink は現在のページのリンクに aria-current="page" を付ける */
 .header__link[aria-current='page'] {
-  border-bottom-color: var(--header-accent);
+  border-bottom-color: var(--color-accent);
   color: inherit;
 }
 
@@ -66,7 +62,7 @@
 .header__user {
   overflow: hidden;
   max-width: 14em;
-  color: var(--header-text-muted);
+  color: var(--color-text-muted);
   font-size: 0.85rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -74,7 +70,7 @@
 
 .header__logout {
   padding: 4px 12px;
-  border: 1px solid var(--header-border);
+  border: 1px solid var(--color-border);
   font-size: 0.85rem;
   white-space: nowrap;
 }
@@ -89,7 +85,7 @@
   max-width: 960px;
   margin: 0 auto;
   padding: 0 16px 12px;
-  color: var(--header-error);
+  color: var(--color-error);
   font-size: 0.85rem;
 }
 
@@ -97,13 +93,5 @@
 @media (max-width: 480px) {
   .header__user {
     display: none;
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  .header {
-    --header-border: #3d444d;
-    --header-text-muted: #9198a1;
-    --header-error: #ff7b72;
   }
 }

@@ -1,4 +1,4 @@
-/* ログイン画面固有のスタイル。共通部分は src/styles/auth-form.css（色は --auth-* 変数） */
+/* ログイン画面固有のスタイル。共通部分は src/styles/auth-form.css、色は index.css の --color-* */
 
 .login__password {
   display: flex;
@@ -13,7 +13,7 @@
 .login__toggle {
   flex-shrink: 0;
   padding: 0 12px;
-  border: 1px solid var(--auth-border);
+  border: 1px solid var(--color-border);
   font-size: 0.85rem;
 }
 
