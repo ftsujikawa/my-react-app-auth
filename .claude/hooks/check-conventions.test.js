@@ -60,12 +60,29 @@ describe('check-conventions.mjs', () => {
     it('変数だけなら通す', () => {
       expect(check('src/f.css', '.a { color: var(--color-accent); }\n').status).toBe(0)
     })
+
+    it('複数行のコメントの中の色・prefers-color-scheme は通す', () => {
+      const css = '/*\n * 以前は #646cff\n * @media (prefers-color-scheme: dark)\n */\n.a { color: var(--color-accent); }\n'
+      expect(check('src/g.css', css).status).toBe(0)
+    })
+
+    it('コメントの後ろの色は指摘する（行番号はコメントがあっても変わらない）', () => {
+      const { status, stderr } = check('src/h.css', '/*\n  説明\n*/ .a { color: #646cff; }\n')
+      expect(status).toBe(2)
+      expect(stderr).toContain('src/h.css:3: 16 進の色 #646cff は使わず、src/index.css の --color-* を使う')
+    })
+
+    it('文字列の中の /* はコメントの始まりにしない', () => {
+      const { status, stderr } = check('src/i.css', '.a::before { content: "/*"; color: #646cff; }\n')
+      expect(status).toBe(2)
+      expect(stderr).toContain('src/i.css:1: 16 進の色 #646cff は使わず')
+    })
   })
 
   describe('パスの直書き', () => {
     it.each([
       ["navigate('/login')", '/login'],
-      ['<Link to="/forgot-password">', '/forgot-password'],
+      ['const a = <Link to="/forgot-password">a</Link>', '/forgot-password'],
       ['const u = `/reset-password?token=${t}`', '/reset-password'],
       ["const u = '/window-size#top'", '/window-size'],
     ])('%s を指摘する', (code, p) => {
@@ -96,6 +113,36 @@ describe('check-conventions.mjs', () => {
     it('// で始まるコメント行は通す', () => {
       expect(check('src/pages/C.jsx', "// '/login' から移ってきたとき\n").status).toBe(0)
     })
+
+    it.each([
+      ['行末のコメント', "const a = PATHS.login // 以前は '/login'\n"],
+      ['複数行のコメント', "/*\n  以前は navigate('/login')\n*/\nconst a = 1\n"],
+      ['JSDoc', "/**\n * @example navigate('/window-size')\n */\nexport function f() {}\n"],
+      ['正規表現', "const r = /'\\/login'/\n"],
+      ['タグの間の文字', "const a = <p>'/login' に移動します</p>\n"],
+    ])('%s の中のパスは通す', (_, code) => {
+      expect(check('src/pages/E.jsx', code).status).toBe(0)
+    })
+
+    it('// を含む文字列の後のパスは指摘する（コメントと間違えない）', () => {
+      const { status, stderr } = check('src/pages/F.jsx', "const u = 'http://x' + '/login'\n")
+      expect(status).toBe(2)
+      expect(stderr).toContain("src/pages/F.jsx:1: パス '/login' を直書きせず、src/paths.js の PATHS を使う")
+    })
+
+    it('複数行のテンプレートリテラルでは、パスのある行を示す', () => {
+      const { status, stderr } = check('src/pages/G.jsx', "const a = 1\nconst u = `\n  first\n  '/login'\n`\n")
+      expect(status).toBe(2)
+      expect(stderr).toContain("src/pages/G.jsx:4: パス '/login' を直書きせず、src/paths.js の PATHS を使う")
+    })
+
+    it('文法の誤りがあっても、字句に分けられればパスを調べる', () => {
+      expect(check('src/pages/H.jsx', "navigate('/login'\nconst = \n").status).toBe(2)
+    })
+
+    it('字句に分けられないファイル（閉じていない文字列）はパスを調べない（ESLint のフックが構文エラーを返す）', () => {
+      expect(check('src/pages/I.jsx', "navigate('/login')\nconst s = 'unterminated\n").status).toBe(0)
+    })
   })
 
   describe('対象外の入力', () => {
@@ -119,17 +166,6 @@ describe('check-conventions.mjs', () => {
 
     it('file_path が無い入力は何もしない', () => {
       expect(runHook('check-conventions.mjs', {}, { projectDir }).status).toBe(0)
-    })
-  })
-
-  // 既知の問題（フックのセルフレビュー）。直したら it.fails を it に変える
-  describe('既知の問題', () => {
-    it.fails('#7 行末のコメントの中のパスは指摘しない', () => {
-      expect(check('src/pages/D.jsx', "const a = PATHS.login // 以前は '/login'\n").status).toBe(0)
-    })
-
-    it.fails('#7 複数行のコメントの中の色は指摘しない', () => {
-      expect(check('src/g.css', '/*\n * 以前は #646cff\n */\n.a { color: var(--color-accent); }\n').status).toBe(0)
     })
   })
 })

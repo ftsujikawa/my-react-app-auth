@@ -2,7 +2,9 @@
 // - index.css 以外の CSS に 16 進の色・prefers-color-scheme を書かない（白 #fff / #ffffff は例外）
 // - src/ のコードにパスを直書きしない（src/paths.js の PATHS を使う。テストは対象外）
 // 違反があれば終了コード 2 で stderr に出し、Claude に直させる。
+// コメントの中は見ない（CSS は /* */ を取り除き、JS は espree で字句解析して文字列だけを見る）。
 import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 
 const input = JSON.parse(readFileSync(0, 'utf8') || '{}')
@@ -13,13 +15,37 @@ if (!file || !existsSync(file)) process.exit(0)
 const rel = path.relative(root, path.resolve(file)).split(path.sep).join('/')
 if (rel.startsWith('..')) process.exit(0)
 
-const lines = readFileSync(file, 'utf8').split(/\r?\n/)
+const source = readFileSync(file, 'utf8')
+const lines = source.split(/\r?\n/)
 const problems = []
 const report = (i, message) => problems.push(`  ${rel}:${i + 1}: ${message}\n    ${lines[i].trim()}`)
 
+// CSS の /* … */ を空白に置き換える（改行は残して行番号を保つ）。文字列の中の /* はコメントにしない
+function stripCssComments(css) {
+  let out = ''
+  let i = 0
+  while (i < css.length) {
+    const c = css[i]
+    if (c === '"' || c === "'") {
+      let j = i + 1
+      while (j < css.length && css[j] !== c && css[j] !== '\n') j += css[j] === '\\' ? 2 : 1
+      out += css.slice(i, j + 1)
+      i = j + 1
+    } else if (c === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2)
+      const comment = css.slice(i, end === -1 ? css.length : end + 2)
+      out += comment.replace(/[^\n]/g, ' ')
+      i += comment.length
+    } else {
+      out += c
+      i++
+    }
+  }
+  return out
+}
+
 if (rel.endsWith('.css') && rel !== 'src/index.css') {
-  lines.forEach((line, i) => {
-    const code = line.replace(/\/\*.*?\*\//g, '')
+  stripCssComments(source).split(/\r?\n/).forEach((code, i) => {
     for (const [hex] of code.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) {
       if (!/^#(fff|ffffff)$/i.test(hex)) {
         report(i, `16 進の色 ${hex} は使わず、src/index.css の --color-* を使う`)
@@ -36,14 +62,46 @@ const isAppCode =
   rel !== 'src/paths.js' &&
   !/\.test\.(jsx?|mjs)$/.test(rel) &&
   !rel.startsWith('src/test/')
+// JS の文字列（'…' "…"、テンプレートリテラル、JSX の属性値）だけを取り出す。
+// espree は ESLint が使っている字句解析器（このプロジェクトの直接の依存ではなく、eslint と一緒に入る）。
+// コメント・正規表現・タグの間の文字は対象にしない。字句解析だけなので文法の誤りがあっても読めるが、
+// 閉じていない文字列など字句に分けられないとき（編集の途中など）は null
+function stringTokens(code) {
+  let espree
+  try {
+    espree = createRequire(import.meta.url)('espree')
+  } catch {
+    return null // npm install 前
+  }
+  let tokens
+  try {
+    tokens = espree.tokenize(code, {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      ecmaFeatures: { jsx: true },
+      loc: true,
+    })
+  } catch {
+    return null
+  }
+  return tokens.filter(
+    (t, k) =>
+      t.type === 'String' ||
+      t.type === 'Template' ||
+      (t.type === 'JSXText' && tokens[k - 1]?.type === 'Punctuator' && tokens[k - 1].value === '='),
+  )
+}
+
 if (isAppCode) {
   const PATH_LITERAL = /['"`](\/login|\/forgot-password|\/reset-password|\/window-size)(?=['"`?#/])/g
-  lines.forEach((line, i) => {
-    if (/^\s*(\/\/|\*)/.test(line)) return // コメント行
-    for (const [, p] of line.matchAll(PATH_LITERAL)) {
-      report(i, `パス '${p}' を直書きせず、src/paths.js の PATHS を使う`)
+  // 字句に分けられないファイルは調べない（lint-edited-file のフックが構文エラーとして返す）
+  for (const token of stringTokens(source) ?? []) {
+    for (const m of token.value.matchAll(PATH_LITERAL)) {
+      // 複数行のテンプレートリテラルでは、一致した位置までの改行の数だけ行を進める
+      const line = token.loc.start.line - 1 + (token.value.slice(0, m.index).match(/\n/g)?.length ?? 0)
+      report(line, `パス '${m[1]}' を直書きせず、src/paths.js の PATHS を使う`)
     }
-  })
+  }
 }
 
 if (problems.length === 0) process.exit(0)

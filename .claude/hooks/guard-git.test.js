@@ -89,16 +89,64 @@ describe('guard-git.mjs', () => {
     expect(runHook('guard-git.mjs', {}).stdout).toBe('')
   })
 
+  describe('触れただけのコマンドは止めない（引用符・heredoc・コメント）', () => {
+    it.each([
+      ['heredoc', 'git commit -F - <<EOF\nDocs\ngit push --force は禁止\nEOF'],
+      ["heredoc（<<'EOF'）", "git commit -q -F - <<'EOF'\n- git add -f と .env の add を止める\nEOF\ngit log -1"],
+      ['heredoc（<<-EOF、字下げした終わりの印）', 'cat <<-EOF\n\tgit push -f\n\tEOF'],
+      ['heredoc（CRLF）', 'git commit -F - <<EOF\r\ngit push --force\r\nEOF\r\n'],
+      ['引用符の中の ;', 'git commit -m "note; git add .env is blocked"'],
+      ['引用符の中の &&', "git commit -m 'a && git push -f'"],
+      ['引用符の中の改行', 'git commit -m "first\ngit push --force"'],
+      ['コメント', 'git status # git push --force はしない'],
+      // コメントを読み飛ばさないと ; で区切られて別のコマンドになる
+      ['区切りを含むコメント', 'git status # 次は; git push -f'],
+      ['git が最初の語でない', 'echo git push --force'],
+      ['grep の検索語', 'grep -rn "git add -f" .claude'],
+    ])('%s', (_, command) => {
+      expect(decide(command).decision).toBe('allow')
+    })
+
+    it('PowerShell の here-string', () => {
+      const command = "git commit -F - @'\ngit push --force は禁止\n'@\ngit log -1"
+      expect(decide(command, 'PowerShell').decision).toBe('allow')
+    })
+
+    // here-string として読まないと、本文の ' で引用が閉じ、後ろの ; で別のコマンドになる
+    it("PowerShell の here-string（本文に ' と ; がある）", () => {
+      const command = "git commit -F - @'\nit's done; git push -f is not allowed\n'@"
+      expect(decide(command, 'PowerShell').decision).toBe('allow')
+    })
+  })
+
+  describe('読み方を変えても止める', () => {
+    it.each([
+      ['heredoc の後のコマンド', 'git commit -F - <<EOF\nmsg\nEOF\ngit push --force'],
+      ['heredoc と同じ行の && の後', 'git commit -F - <<EOF && git push -f\nmsg\nEOF'],
+      ['コミットの後の &&', 'git commit -m "x" && git push -f'],
+      ['環境変数の代入', 'FOO=1 git push -f'],
+      ['env', 'env X=1 git push -f'],
+      ['env -i', 'env -i git push -f'],
+      ['sudo', 'sudo git push --force'],
+      ['引用符で囲んだ引数', 'git push "--force"'],
+      ['引用符で囲んだファイル名', "git add 'config/.env'"],
+      ['サブシェル', '(cd x && git push -f)'],
+      ['コマンド置換', 'echo $(git push -f)'],
+      ['行の継続', 'git push \\\n  --force'],
+      ['閉じていない引用符', 'git push -f "unterminated'],
+      ['コメントの後の行', 'git status # 確認\ngit push -f'],
+    ])('%s', (_, command) => {
+      expect(decide(command).decision).toBe('deny')
+    })
+
+    it('PowerShell の here-string の後のコマンド', () => {
+      const command = "git commit -F - @'\nmsg\n'@\ngit push --force"
+      expect(decide(command, 'PowerShell').decision).toBe('deny')
+    })
+  })
+
   // 既知の問題（フックのセルフレビュー）。直したら it.fails を it に変える
   describe('既知の問題', () => {
-    it.fails('#5 コミットメッセージの中で触れただけのコマンドは止めない（heredoc）', () => {
-      expect(decide('git commit -F - <<EOF\nDocs\ngit push --force は禁止\nEOF').decision).toBe('allow')
-    })
-
-    it.fails('#5 引用符の中の ; で区切らない', () => {
-      expect(decide('git commit -m "note; git add .env is blocked"').decision).toBe('allow')
-    })
-
     it.fails('#6 見本の .env.example は add できる', () => {
       expect(decide('git add .env.example').decision).toBe('allow')
     })
