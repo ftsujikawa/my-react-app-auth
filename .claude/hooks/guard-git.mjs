@@ -222,7 +222,10 @@ function reasonFor(words, depth) {
     if (args.some((a) => /^(-f|--force|-[a-zA-Z]*f[a-zA-Z]*)$/.test(a))) {
       return 'git add -f は禁止です（gitignore 済みの .env などを公開リポジトリに入れないため）。'
     }
-    const secret = args.find((a) => /(^|[\\/])\.env(\.|$)|settings\.local\.json$/.test(a))
+    // 見本の .env.example だけは通す（.gitignore の !.env.example と同じ範囲。値は書かず変数名だけを書く）
+    const secret = args.find(
+      (a) => /(^|[\\/])\.env(\.|$)|settings\.local\.json$/.test(a) && !/(^|[\\/])\.env\.example$/.test(a),
+    )
     if (secret) {
       return `${secret} は秘密情報を含みうるので git add しないでください（公開リポジトリのため）。`
     }

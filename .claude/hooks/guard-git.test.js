@@ -227,10 +227,25 @@ describe('guard-git.mjs', () => {
     })
   })
 
-  // 既知の問題（フックのセルフレビュー）。直したら it.fails を it に変える
-  describe('既知の問題', () => {
-    it.fails('#6 見本の .env.example は add できる', () => {
-      expect(decide('git add .env.example').decision).toBe('allow')
+  describe('見本の .env.example', () => {
+    it.each(['git add .env.example', 'git add config/.env.example', "git add '.env.example'"])(
+      '%s は通す',
+      (command) => {
+        expect(decide(command).decision).toBe('allow')
+      },
+    )
+
+    it.each(['git add .env.example.local', 'git add .env.examples', 'git add .env.sample'])(
+      '%s は止める（見本として通すのは .env.example だけ）',
+      (command) => {
+        expect(decide(command).decision).toBe('deny')
+      },
+    )
+
+    it('-f を付けたら .env.example でも止める', () => {
+      expect(decide('git add -f .env.example').reason).toBe(
+        'git add -f は禁止です（gitignore 済みの .env などを公開リポジトリに入れないため）。',
+      )
     })
   })
 })
