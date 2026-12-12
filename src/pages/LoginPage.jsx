@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link } from 'react-router'
 import { AuthError } from '../api/auth.js'
 import { useAuth } from '../auth/AuthContext.js'
 import { validateEmail, validatePassword } from '../lib/validation.js'
@@ -25,6 +25,12 @@ function validate({ email, password }) {
   return errors
 }
 
+// 自分の操作以外で未ログインになったときの案内
+const SIGN_OUT_NOTICES = {
+  expired: 'セッションの有効期限が切れました。もう一度ログインしてください',
+  other_tab: '別のタブでログアウトしました。続けるにはもう一度ログインしてください',
+}
+
 function toServerErrorMessage(error) {
   const kind = error instanceof AuthError ? error.kind : 'server'
   return SERVER_ERROR_MESSAGES[kind] ?? SERVER_ERROR_MESSAGES.server
@@ -32,9 +38,8 @@ function toServerErrorMessage(error) {
 
 // GuestOnly ルートの下で使う。ログインに成功すると認証状態が変わり、GuestOnly が画面遷移させる。
 function LoginPage() {
-  const { login, expired } = useAuth()
-  // パスワード再設定画面から遷移してきた場合に true
-  const passwordReset = useLocation().state?.passwordReset === true
+  const { login, signOutReason } = useAuth()
+  const signOutNotice = SIGN_OUT_NOTICES[signOutReason]
   const [values, setValues] = useState({ email: '', password: '', remember: false })
   const [errors, setErrors] = useState({})
   const [showPassword, setShowPassword] = useState(false)
@@ -84,14 +89,9 @@ function LoginPage() {
         <h1 className="auth-form__title">ログイン</h1>
         <p className="auth-form__lead">アカウント情報を入力してください</p>
 
-        {expired && (
+        {signOutNotice && (
           <p className="auth-form__notice" role="status">
-            セッションの有効期限が切れました。もう一度ログインしてください
-          </p>
-        )}
-        {passwordReset && (
-          <p className="auth-form__notice" role="status">
-            パスワードを変更しました。新しいパスワードでログインしてください
+            {signOutNotice}
           </p>
         )}
 

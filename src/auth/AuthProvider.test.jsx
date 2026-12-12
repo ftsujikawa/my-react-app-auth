@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useState } from 'react'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AuthError, fetchCurrentUser, login, logout } from '../api/auth.js'
 import { apiFetch } from '../api/client.js'
 import { useAuth } from './AuthContext.js'
 import AuthProvider from './AuthProvider.jsx'
+import { AUTH_CHANNEL_NAME } from './authChannel.js'
 import { AUTO_RETRY_DELAYS_MS } from './autoRetry.js'
 
 vi.mock('../api/auth.js', async (importOriginal) => {
@@ -24,6 +25,7 @@ function Consumer() {
       <p>状態: {auth.status}</p>
       <p>ユーザー: {auth.user?.email ?? 'なし'}</p>
       <p>期限切れ: {String(auth.expired)}</p>
+      <p>理由: {auth.signOutReason ?? 'なし'}</p>
       <p>判定エラー: {auth.errorKind ?? 'なし'}</p>
       <p>次の自動再試行: {auth.nextRetryAt ?? 'なし'}</p>
       <button type="button" onClick={() => auth.login(CREDENTIALS).catch((e) => setError(e.kind))}>
@@ -200,6 +202,135 @@ describe('AuthProvider', () => {
 
       expect(await screen.findByText('エラー: server')).toBeInTheDocument()
       expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+    })
+  })
+
+  describe('他のタブとの共有（BroadcastChannel）', () => {
+    const OTHER_USER = { id: 2, email: 'other@example.com' }
+    let otherTab
+    let received
+
+    beforeEach(() => {
+      // 別のタブの代わり。AuthProvider と同じ名前のチャンネルを開く
+      otherTab = new BroadcastChannel(AUTH_CHANNEL_NAME)
+      received = []
+      otherTab.onmessage = (event) => received.push(event.data)
+    })
+
+    afterEach(() => {
+      otherTab.close()
+    })
+
+    // BroadcastChannel の配送は非同期なので、届いて状態が変わるまで待つ
+    const postFromOtherTab = (message) =>
+      act(async () => {
+        otherTab.postMessage(message)
+      })
+
+    it('他のタブでログアウトしたら未ログインになり、理由は other_tab（期限切れではない）', async () => {
+      fetchCurrentUser.mockResolvedValue(USER)
+      setup()
+      await screen.findByText('状態: authenticated')
+
+      await postFromOtherTab({ type: 'logout' })
+
+      expect(await screen.findByText('状態: unauthenticated')).toBeInTheDocument()
+      expect(screen.getByText('理由: other_tab')).toBeInTheDocument()
+      expect(screen.getByText('期限切れ: false')).toBeInTheDocument()
+    })
+
+    it('未ログインのときに他のタブのログアウトが届いても、理由は付けない', async () => {
+      fetchCurrentUser.mockResolvedValue(null)
+      setup()
+      await screen.findByText('状態: unauthenticated')
+
+      await postFromOtherTab({ type: 'logout' })
+      await act(() => new Promise((r) => setTimeout(r, 30)))
+
+      expect(screen.getByText('理由: なし')).toBeInTheDocument()
+    })
+
+    it('他のタブでログインしたら /me を呼び直してログイン中になる', async () => {
+      fetchCurrentUser.mockResolvedValueOnce(null).mockResolvedValueOnce(USER)
+      setup()
+      await screen.findByText('状態: unauthenticated')
+
+      await postFromOtherTab({ type: 'login' })
+
+      expect(await screen.findByText('状態: authenticated')).toBeInTheDocument()
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(2)
+    })
+
+    it('他のタブで別のユーザーがログインしたら、そのユーザーに切り替わる', async () => {
+      fetchCurrentUser.mockResolvedValueOnce(USER).mockResolvedValueOnce(OTHER_USER)
+      setup()
+      await screen.findByText(`ユーザー: ${USER.email}`)
+
+      await postFromOtherTab({ type: 'login' })
+
+      expect(await screen.findByText(`ユーザー: ${OTHER_USER.email}`)).toBeInTheDocument()
+      expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+    })
+
+    it('ログインの問い合わせ中にログアウトが届いたら、古い問い合わせ結果でログイン中に戻さない', async () => {
+      const me = deferred()
+      fetchCurrentUser.mockResolvedValueOnce(USER).mockReturnValueOnce(me.promise)
+      setup()
+      await screen.findByText('状態: authenticated')
+
+      await postFromOtherTab({ type: 'login' })
+      await waitFor(() => expect(fetchCurrentUser).toHaveBeenCalledTimes(2))
+      await postFromOtherTab({ type: 'logout' })
+      await screen.findByText('理由: other_tab')
+      await act(async () => {
+        me.resolve(OTHER_USER)
+      })
+
+      expect(screen.getByText('状態: unauthenticated')).toBeInTheDocument()
+      expect(screen.getByText('理由: other_tab')).toBeInTheDocument()
+    })
+
+    it('このタブでログイン・ログアウトすると他のタブに知らせ、自分には届かない', async () => {
+      fetchCurrentUser.mockResolvedValue(null)
+      login.mockResolvedValue(USER)
+      logout.mockResolvedValue(undefined)
+      const { user } = setup()
+      await screen.findByText('状態: unauthenticated')
+
+      await user.click(screen.getByRole('button', { name: 'login' }))
+      await waitFor(() => expect(received).toEqual([{ type: 'login' }]))
+      await user.click(screen.getByRole('button', { name: 'logout' }))
+      await waitFor(() => expect(received).toEqual([{ type: 'login' }, { type: 'logout' }]))
+
+      // 自分の知らせで /me を呼び直したり、理由を付けたりしない
+      await act(() => new Promise((r) => setTimeout(r, 30)))
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(1)
+      expect(screen.getByText('理由: なし')).toBeInTheDocument()
+    })
+
+    it('ログイン・ログアウトに失敗したら他のタブに知らせない', async () => {
+      fetchCurrentUser.mockResolvedValue(USER)
+      logout.mockRejectedValue(new AuthError('server', 'x'))
+      const { user } = setup()
+      await screen.findByText('状態: authenticated')
+
+      await user.click(screen.getByRole('button', { name: 'logout' }))
+      await screen.findByText('エラー: server')
+      await act(() => new Promise((r) => setTimeout(r, 30)))
+
+      expect(received).toEqual([])
+    })
+
+    it('アンマウントしたら他のタブの知らせを受け取らない（チャンネルを閉じている）', async () => {
+      fetchCurrentUser.mockResolvedValue(null)
+      const { unmount } = setup()
+      await screen.findByText('状態: unauthenticated')
+      unmount()
+
+      await postFromOtherTab({ type: 'login' })
+      await act(() => new Promise((r) => setTimeout(r, 30)))
+
+      expect(fetchCurrentUser).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -507,6 +638,19 @@ describe('AuthProvider', () => {
 
       expect(fetchCurrentUser).toHaveBeenCalledTimes(2)
       expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+    })
+
+    it('/me が別のユーザーを返したら、そのユーザーに切り替える（他のブラウザ等で入れ替わった場合）', async () => {
+      const OTHER_USER = { id: 2, email: 'other@example.com' }
+      fetchCurrentUser.mockResolvedValueOnce(USER).mockResolvedValueOnce(OTHER_USER)
+      setup()
+      await screen.findByText(`ユーザー: ${USER.email}`)
+
+      await changeVisibility('visible')
+
+      expect(screen.getByText(`ユーザー: ${OTHER_USER.email}`)).toBeInTheDocument()
+      expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
+      expect(screen.getByText('理由: なし')).toBeInTheDocument()
     })
 
     it('/me が通信エラーならセッション切れと断定せず、ログイン中のまま', async () => {

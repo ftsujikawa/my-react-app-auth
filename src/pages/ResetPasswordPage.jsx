@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { AuthError } from '../api/client.js'
+import { useAuth } from '../auth/AuthContext.js'
 import { confirmPasswordReset } from '../api/passwordReset.js'
 import { PASSWORD_MIN_LENGTH, validatePassword } from '../lib/validation.js'
 import '../styles/auth-form.css'
+
+// ログイン中のトップ画面（GuestOnly のリダイレクト先と同じ）
+const HOME_PATH = '/window-size'
 
 const SERVER_ERROR_MESSAGES = {
   network: '通信に失敗しました。ネットワーク接続を確認してください',
@@ -55,13 +59,34 @@ function InvalidLink({ reason }) {
   )
 }
 
+/** 変更完了の案内。ログイン中ならトップへ、そうでなければログイン画面へ案内する */
+function Completed({ signedIn }) {
+  return (
+    <main className="auth-form">
+      <div className="auth-form__card">
+        <h1 className="auth-form__title auth-form__title--compact">パスワードを変更しました</h1>
+        <p className="auth-form__message" role="status">
+          {signedIn
+            ? '次回から新しいパスワードでログインしてください。'
+            : '新しいパスワードでログインしてください。'}
+        </p>
+        <p className="auth-form__footer">
+          <Link to={signedIn ? HOME_PATH : '/login'} className="auth-form__link">
+            {signedIn ? 'トップへ' : 'ログイン画面へ'}
+          </Link>
+        </p>
+      </div>
+    </main>
+  )
+}
+
 /**
  * メールのリンク（/reset-password?token=...）から開く、新しいパスワードの設定画面。
- * 成功したら /login へ移動し、LoginPage に変更完了の案内を出させる。
+ * 成功したらこの画面の中に完了の案内を出す（ログイン画面へ状態を渡さない）。
  * トークンは最初の描画で state に移し、アドレスバーと履歴に残らないよう URL から消す。
  */
 function ResetPasswordPage() {
-  const navigate = useNavigate()
+  const { status } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const [token] = useState(() => searchParams.get('token') ?? '')
 
@@ -70,6 +95,7 @@ function ResetPasswordPage() {
   const [serverError, setServerError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [tokenInvalid, setTokenInvalid] = useState(false)
+  const [completed, setCompleted] = useState(false)
 
   // URL からトークンを消す。replace なので、トークン付きの URL は履歴にも残らない
   useEffect(() => {
@@ -85,6 +111,9 @@ function ResetPasswordPage() {
     }
   }, [searchParams, setSearchParams])
 
+  if (completed) {
+    return <Completed signedIn={status === 'authenticated'} />
+  }
   if (!token) {
     return <InvalidLink reason="missing" />
   }
@@ -117,7 +146,7 @@ function ResetPasswordPage() {
     setSubmitting(true)
     try {
       await confirmPasswordReset({ token, password: values.password })
-      navigate('/login', { replace: true, state: { passwordReset: true } })
+      setCompleted(true)
     } catch (error) {
       if (error instanceof AuthError && error.kind === 'invalid_token') {
         setTokenInvalid(true)

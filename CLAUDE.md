@@ -47,6 +47,8 @@ src/
     AuthProvider.jsx  # ログイン状態の管理。起動時に /me で復元、login() / logout()、セッション切れ検知
     AuthProvider.test.jsx
     autoRetry.js      # 判定エラー時の自動再試行の待ち時間（AUTO_RETRY_DELAYS_MS）
+    authChannel.js    # 他タブとの共有に使う BroadcastChannel の名前（AUTH_CHANNEL_NAME）
+    session.integration.test.jsx  # AuthProvider + 本物の API クライアントの結合テスト（2 タブ含む）
     RequireAuth.jsx   # ログイン必須ルート（未ログインなら /login へ、from 付き）
     GuestOnly.jsx     # 未ログイン専用ルート（ログイン中なら from か /window-size へ）
   components/
@@ -68,7 +70,7 @@ src/
     LoginPage.test.jsx
     ForgotPasswordPage.jsx   # パスワード再設定の申請（メールアドレス入力 → 送信完了の案内）
     ForgotPasswordPage.test.jsx
-    ResetPasswordPage.jsx    # 新しいパスワードの設定（?token=... を state に移して URL から消す。成功で /login へ）
+    ResetPasswordPage.jsx    # 新しいパスワードの設定（?token=... を state に移して URL から消す。成功したら同じ画面で完了を案内）
     ResetPasswordPage.test.jsx
     WindowSizePage.jsx       # ウィンドウサイズ表示
     WindowSizePage.test.jsx
@@ -114,7 +116,7 @@ public/               # そのまま配信される静的ファイル
 
 ## ログイン状態
 
-- [src/auth/AuthProvider.jsx](src/auth/AuthProvider.jsx) が状態を持ち、コンポーネントは `useAuth()` で `{ status, user, expired, errorKind, nextRetryAt, login, logout, retry }` を受け取る（`autoRetries` も入っているが内部用）。`status` は `'loading' | 'authenticated' | 'unauthenticated' | 'error'`。`expired` はセッション切れで未ログインになったとき `true`（再ログイン・ログアウトで `false`）。
+- [src/auth/AuthProvider.jsx](src/auth/AuthProvider.jsx) が状態を持ち、コンポーネントは `useAuth()` で `{ status, user, signOutReason, expired, errorKind, nextRetryAt, login, logout, retry }` を受け取る（`autoRetries` も入っているが内部用）。`status` は `'loading' | 'authenticated' | 'unauthenticated' | 'error'`。`signOutReason` は自分の操作以外で未ログインになった理由で、`'expired'`（セッション切れ）か `'other_tab'`（別のタブでログアウト）、それ以外は `null`（再ログイン・ログアウトで `null`）。`expired` は `signOutReason === 'expired'` から導いた互換用の値。
 - 起動時に `/api/auth/me` を呼んで状態を復元する（リロードしてもログインが保たれる）。
 - **`/me` が通信エラー等で失敗したら `status: 'error'` にする**（未ログイン扱いにすると、ログイン中の人まで一時的な通信エラーでログイン画面に出てしまうため）。理由は `errorKind`（`'network' | 'server'`、想定外の例外は `server`）。`RequireAuth` / `GuestOnly` が `SessionErrorScreen` を出し、「再試行」で `retry()` を呼ぶ。`retry()` は `loading` に戻して `/me` を呼び直す（内部では試行回数の state を増やして effect を再実行）。
 - **自動再試行**：`error` 中は [src/auth/autoRetry.js](src/auth/autoRetry.js) の `AUTO_RETRY_DELAYS_MS`（2, 4, 8, 16, 30 秒）の間隔で `/me` を呼び直し、5 回失敗したら止める（`nextRetryAt: null`）。判定に成功したら回数は 0 に戻る。jitter は入れていない（1 タブからの再試行なので不要と判断）。
@@ -130,8 +132,16 @@ public/               # そのまま配信される静的ファイル
 
 ### セッション切れの検知
 
-- **API の 401**：`apiFetch()` が 401 を通知すると、ログイン中なら `unauthenticated` + `expired: true` にする。未ログイン・判定中・判定エラー中の 401 は無視する。
-- **タブ復帰時の再確認**：ログイン中に `visibilitychange` でタブが表示状態に戻ったら `/me` を呼び、`null` なら期限切れにする。通信エラーでは状態を変えない。リスナーはログイン中だけ登録する。
+- **API の 401**：`apiFetch()` が 401 を通知すると、ログイン中なら `unauthenticated` + `signOutReason: 'expired'` にする。未ログイン・判定中・判定エラー中の 401 は無視する。
+- **タブ復帰時の再確認**：ログイン中に `visibilitychange` でタブが表示状態に戻ったら `/me` を呼び、`null` なら期限切れ、**別のユーザーが返ればそのユーザーに切り替える**（同じユーザーなら状態を変えない）。通信エラーでは状態を変えない。リスナーはログイン中だけ登録する。
+
+### 他のタブとの共有
+
+- 同じブラウザのタブ同士は `BroadcastChannel`（名前は [src/auth/authChannel.js](src/auth/authChannel.js)）でログイン・ログアウトを共有する。メッセージは `{ type: 'login' }` / `{ type: 'logout' }`。
+- このタブの `login()` / `logout()` が**成功したときだけ**送る。送信には受信と同じチャンネルのオブジェクト（`channelRef`）を使う。`BroadcastChannel` は送信元のオブジェクト以外には同じタブ内でも届くので、別のオブジェクトから送ると自分にも届いてしまう。
+- `logout` を受けたら：ログイン中なら `signOutReason: 'other_tab'` で未ログインにし（ログイン画面で「別のタブでログアウトしました」と案内）、`startNewSessionGeneration()` する（Cookie が消えたので、それ以前のリクエストの 401 は無視）。
+- `login` を受けたら：`startNewSessionGeneration()` して `/me` を呼び直し、返ったユーザー（別のユーザーでも）でログイン中にする。問い合わせ中にさらにセッションが入れ替わったら（`getSessionGeneration()` が変わったら）古い応答は使わない。
+- `BroadcastChannel` が無い環境では共有しない（タブ復帰時の再確認だけが働く）。チャンネルはアンマウントで必ず閉じる（閉じ忘れると、テストでは後のテストのメッセージまで受け取って連鎖的に失敗する）。
 - 再確認中にログアウト→再ログインした場合など、古いリクエストの結果は無視する。守りは 2 段：401 の通知は `apiFetch()` のセッションの世代で、`/me` の戻り値（`null`）は effect のクリーンアップで立てる `ignore` で弾く。
 - 期限切れになると `RequireAuth` が `/login` へ送り（`from` 付き）、`LoginPage` が「セッションの有効期限が切れました。もう一度ログインしてください」を `role="status"` で表示する。再ログインすると元のページに戻る。
 - 定期的なポーリングはしていない（通信量とのバランス）。
@@ -147,7 +157,7 @@ public/               # そのまま配信される静的ファイル
 | `/window-size`（`RequireAuth`） | `/login` へリダイレクト（`state.from` に元の URL） | `WindowSizePage` | 読み込み中… | エラー＋再試行 |
 | `*` | `NotFoundPage` | `NotFoundPage` | `NotFoundPage` | `NotFoundPage` |
 
-- `/reset-password` はメールのリンクから開くので、ログイン中でも表示する。**トークンは最初の描画で state に移し、`setSearchParams(…, { replace: true })` で URL から消す**（アドレスバー・履歴に残さないため。他のクエリは残す）。そのためリロード後はトークンが無く、「メールのリンクから開いてください」と出る（トークン未使用なのでリンクを開き直せば続けられる）。サーバーが `invalid_token` を返したときは「無効か期限切れ」と別の文言にする。トークンを `sessionStorage` 等に保存しないのは、スクリプトから読める場所に置かないため。成功したら `navigate('/login', { replace: true, state: { passwordReset: true } })` し、`LoginPage` が `location.state.passwordReset` を見て変更完了の案内を出す。
+- `/reset-password` はメールのリンクから開くので、ログイン中でも表示する。**トークンは最初の描画で state に移し、`setSearchParams(…, { replace: true })` で URL から消す**（アドレスバー・履歴に残さないため。他のクエリは残す）。そのためリロード後はトークンが無く、「メールのリンクから開いてください」と出る（トークン未使用なのでリンクを開き直せば続けられる）。サーバーが `invalid_token` を返したときは「無効か期限切れ」と別の文言にする。トークンを `sessionStorage` 等に保存しないのは、スクリプトから読める場所に置かないため。**成功したら移動せず、同じ画面で「パスワードを変更しました」を案内する**（未ログインなら「ログイン画面へ」、ログイン中なら「トップへ」のリンク）。以前は `location.state` でログイン画面に案内を渡していたが、リロードで出続ける・ログイン中は `GuestOnly` のリダイレクトで消える問題があったためやめた。画面をまたいで一度きりの案内を `location.state` で渡さないこと。
 
 - 上記はすべてレイアウトルート（`<Route element={<Layout />}>`）の子で、どのページにもヘッダーが出る。
 - ログイン必須の画面は `<Route element={<RequireAuth />}>` の子に、未ログイン専用の画面は `<Route element={<GuestOnly />}>` の子に置く。

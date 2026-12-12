@@ -239,19 +239,42 @@ describe('App', () => {
       expect(screen.getByRole('heading', LOGIN_HEADING)).toBeInTheDocument()
     })
 
-    it('メールのリンクから新しいパスワードを設定すると、ログイン画面で変更完了の案内が出る', async () => {
-      confirmPasswordReset.mockResolvedValue(undefined)
-      const { user } = renderAt('/reset-password?token=abc')
-
+    async function submitNewPassword(user) {
       await fillIn(user, await screen.findByLabelText('新しいパスワード'), 'newpassword')
       await fillIn(user, screen.getByLabelText('新しいパスワード（確認）'), 'newpassword')
       await user.click(screen.getByRole('button', { name: 'パスワードを変更' }))
+    }
 
-      expect(await screen.findByRole('heading', LOGIN_HEADING)).toBeInTheDocument()
+    it('メールのリンクから新しいパスワードを設定すると、完了を案内し、ログイン画面へ進める', async () => {
+      confirmPasswordReset.mockResolvedValue(undefined)
+      const { user } = renderAt('/reset-password?token=abc')
+
+      await submitNewPassword(user)
+
+      expect(
+        await screen.findByRole('heading', { name: 'パスワードを変更しました' }),
+      ).toBeInTheDocument()
+      await user.click(screen.getByRole('link', { name: 'ログイン画面へ' }))
+
+      expect(screen.getByRole('heading', LOGIN_HEADING)).toBeInTheDocument()
       expect(screen.getByText('現在の URL: /login')).toBeInTheDocument()
-      expect(screen.getByRole('status')).toHaveTextContent(
-        'パスワードを変更しました。新しいパスワードでログインしてください',
-      )
+      // ログイン画面には変更完了の案内を持ち越さない（リロードで出続ける問題の原因だった）
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
+
+    it('ログイン中に新しいパスワードを設定しても完了を案内し、トップへ進める', async () => {
+      confirmPasswordReset.mockResolvedValue(undefined)
+      const { user } = renderAt('/reset-password?token=abc', { currentUser: USER })
+      await getNav().findByRole('button', { name: 'ログアウト' })
+
+      await submitNewPassword(user)
+
+      expect(
+        await screen.findByRole('heading', { name: 'パスワードを変更しました' }),
+      ).toBeInTheDocument()
+      await user.click(screen.getByRole('link', { name: 'トップへ' }))
+
+      expect(screen.getByText(WINDOW_SIZE_TEXT)).toBeInTheDocument()
     })
 
     it('ログイン中に /forgot-password を開くと /window-size にリダイレクトされる', async () => {

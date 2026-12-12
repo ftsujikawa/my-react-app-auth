@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { AuthError } from '../api/client.js'
 import { confirmPasswordReset } from '../api/passwordReset.js'
+import { AuthContext } from '../auth/AuthContext.js'
 import ResetPasswordPage from './ResetPasswordPage.jsx'
 
 vi.mock('../api/passwordReset.js', () => ({
@@ -17,11 +18,6 @@ const INVALID_LINK_MESSAGE =
   'リンクが無効か、有効期限が切れています。もう一度再設定を申請してください。'
 const MISSING_TOKEN_MESSAGE =
   'このページはメールのリンクから開いてください。リンクを開き直すか、再設定を申請し直してください。'
-
-function LoginStub() {
-  const { state } = useLocation()
-  return <p>ログイン画面（passwordReset: {String(state?.passwordReset)}）</p>
-}
 
 function CurrentLocation() {
   const { pathname, search } = useLocation()
@@ -37,21 +33,27 @@ function BackButton() {
   )
 }
 
-/** entries: 履歴（最後が現在のページ）。文字列なら 1 件だけ */
-function setup(entries = `/reset-password?token=${TOKEN}`) {
+/**
+ * entries: 履歴（最後が現在のページ）。文字列なら 1 件だけ
+ * status: ログイン状態（表示の出し分けだけを見るので Context の値を直接渡す）
+ */
+function setup(entries = `/reset-password?token=${TOKEN}`, { status = 'unauthenticated' } = {}) {
   const user = userEvent.setup()
   const initialEntries = Array.isArray(entries) ? entries : [entries]
   render(
-    <MemoryRouter initialEntries={initialEntries} initialIndex={initialEntries.length - 1}>
-      <Routes>
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
-        <Route path="/login" element={<LoginStub />} />
-        <Route path="/forgot-password" element={<p>再設定申請画面</p>} />
-        <Route path="/previous" element={<p>前のページ</p>} />
-      </Routes>
-      <CurrentLocation />
-      <BackButton />
-    </MemoryRouter>,
+    <AuthContext value={{ status, user: null, login: vi.fn(), logout: vi.fn(), retry: vi.fn() }}>
+      <MemoryRouter initialEntries={initialEntries} initialIndex={initialEntries.length - 1}>
+        <Routes>
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/login" element={<p>ログイン画面</p>} />
+          <Route path="/window-size" element={<p>トップ画面</p>} />
+          <Route path="/forgot-password" element={<p>再設定申請画面</p>} />
+          <Route path="/previous" element={<p>前のページ</p>} />
+        </Routes>
+        <CurrentLocation />
+        <BackButton />
+      </MemoryRouter>
+    </AuthContext>,
   )
   return { user }
 }
@@ -185,7 +187,7 @@ describe('ResetPasswordPage', () => {
   })
 
   describe('送信', () => {
-    it('トークンと新しいパスワードで API を呼び、成功したら変更完了の印を付けて /login へ移動する', async () => {
+    it('トークンと新しいパスワードで API を呼び、成功したらこの画面で完了を案内し、ログイン画面へ進める', async () => {
       confirmPasswordReset.mockResolvedValue(undefined)
       const { user } = setup()
 
@@ -193,7 +195,35 @@ describe('ResetPasswordPage', () => {
       await user.click(getSubmit())
 
       expect(confirmPasswordReset).toHaveBeenCalledWith({ token: TOKEN, password: NEW_PASSWORD })
-      expect(await screen.findByText('ログイン画面（passwordReset: true）')).toBeInTheDocument()
+      expect(
+        await screen.findByRole('heading', { name: 'パスワードを変更しました' }),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('新しいパスワードでログインしてください。')
+      // 自動では移動しない
+      expect(screen.getByText('現在の URL: /reset-password')).toBeInTheDocument()
+      expect(screen.queryByLabelText('新しいパスワード')).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('link', { name: 'ログイン画面へ' }))
+      expect(screen.getByText('ログイン画面')).toBeInTheDocument()
+    })
+
+    it('ログイン中に変更した場合は、ログイン画面ではなくトップへ案内する', async () => {
+      confirmPasswordReset.mockResolvedValue(undefined)
+      const { user } = setup(undefined, { status: 'authenticated' })
+
+      await fill(user, NEW_PASSWORD)
+      await user.click(getSubmit())
+
+      expect(
+        await screen.findByRole('heading', { name: 'パスワードを変更しました' }),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent(
+        '次回から新しいパスワードでログインしてください。',
+      )
+      expect(screen.queryByRole('link', { name: 'ログイン画面へ' })).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('link', { name: 'トップへ' }))
+      expect(screen.getByText('トップ画面')).toBeInTheDocument()
     })
 
     it('送信中はボタンが無効になり「変更中…」と表示され、二重送信されない', async () => {
@@ -211,7 +241,9 @@ describe('ResetPasswordPage', () => {
       expect(confirmPasswordReset).toHaveBeenCalledTimes(1)
 
       pending.resolve()
-      expect(await screen.findByText('ログイン画面（passwordReset: true）')).toBeInTheDocument()
+      expect(
+        await screen.findByRole('heading', { name: 'パスワードを変更しました' }),
+      ).toBeInTheDocument()
     })
 
     it('トークンが無効なら、無効なリンクの案内に切り替える', async () => {

@@ -35,6 +35,11 @@ export function startNewSessionGeneration() {
   sessionGeneration += 1
 }
 
+/** 現在のセッションの世代（非同期処理の前後で比べ、途中でセッションが入れ替わったかを判定する） */
+export function getSessionGeneration() {
+  return sessionGeneration
+}
+
 /**
  * 401 を受け取ったときに呼ぶ関数を登録する（AuthProvider が使う）。
  * @param {() => void} handler

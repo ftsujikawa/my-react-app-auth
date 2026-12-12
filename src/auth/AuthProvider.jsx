@@ -1,20 +1,33 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AuthError,
   fetchCurrentUser,
   login as loginRequest,
   logout as logoutRequest,
 } from '../api/auth.js'
-import { setUnauthorizedHandler } from '../api/client.js'
+import {
+  getSessionGeneration,
+  setUnauthorizedHandler,
+  startNewSessionGeneration,
+} from '../api/client.js'
 import { AuthContext } from './AuthContext.js'
+import { AUTH_CHANNEL_NAME } from './authChannel.js'
 import { AUTO_RETRY_DELAYS_MS } from './autoRetry.js'
 
+// signOutReason: 未ログインになった理由（'expired' | 'other_tab'）。それ以外は null
 // autoRetries: 判定エラーが続いている間に自動再試行した回数（判定に成功したら 0 に戻る）
 // nextRetryAt: 次の自動再試行の時刻（ミリ秒）。自動再試行しない・やめたときは null
-const BASE = { user: null, expired: false, errorKind: null, autoRetries: 0, nextRetryAt: null }
+const BASE = {
+  user: null,
+  signOutReason: null,
+  errorKind: null,
+  autoRetries: 0,
+  nextRetryAt: null,
+}
 const loading = (autoRetries = 0) => ({ ...BASE, status: 'loading', autoRetries })
 const UNAUTHENTICATED = { ...BASE, status: 'unauthenticated' }
-const EXPIRED = { ...UNAUTHENTICATED, expired: true }
+const EXPIRED = { ...UNAUTHENTICATED, signOutReason: 'expired' }
+const SIGNED_OUT_IN_OTHER_TAB = { ...UNAUTHENTICATED, signOutReason: 'other_tab' }
 const authenticated = (user) => ({ ...BASE, status: 'authenticated', user })
 const failed = (error, autoRetries, now) => {
   const delay = AUTO_RETRY_DELAYS_MS[autoRetries]
@@ -31,10 +44,26 @@ const failed = (error, autoRetries, now) => {
 // ログイン中のときだけセッション切れにする（未ログイン・判定中・エラー中の 401 は無視）
 const expireIfAuthenticated = (prev) => (prev.status === 'authenticated' ? EXPIRED : prev)
 
+/**
+ * サーバーに問い合わせた現在のユーザーを状態に反映する（タブ復帰時・他タブでのログイン時）。
+ * ユーザーが返れば（別のユーザーでも）そのユーザーでログイン中にし、null ならログイン中のときだけ期限切れにする。
+ */
+const applyServerUser = (user) => (prev) => {
+  if (!user) {
+    return expireIfAuthenticated(prev)
+  }
+  if (prev.status === 'authenticated' && prev.user?.id === user.id) {
+    return prev
+  }
+  return authenticated(user)
+}
+
 function AuthProvider({ children }) {
   const [state, setState] = useState(() => loading())
   // 増やすと下の effect が再実行され、/me を呼び直す
   const [attempt, setAttempt] = useState(0)
+  // 他タブへ知らせるためのチャンネル。送信にも受信と同じオブジェクトを使う（自分の送信は自分に届かない）
+  const channelRef = useRef(null)
 
   // 起動時（と再試行時）に Cookie からログイン状態を復元する
   useEffect(() => {
@@ -100,7 +129,43 @@ function AuthProvider({ children }) {
     return setUnauthorizedHandler(() => setState(expireIfAuthenticated))
   }, [])
 
-  // ログイン中は、タブが再表示されたときにセッションが生きているか確認する
+  // 他のタブでのログイン・ログアウトを受け取る
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') {
+      return
+    }
+    const channel = new BroadcastChannel(AUTH_CHANNEL_NAME)
+    channelRef.current = channel
+
+    channel.onmessage = (event) => {
+      const type = event.data?.type
+      if (type === 'logout') {
+        // Cookie は他タブのログアウトで消えている。セッションが入れ替わったものとして扱う
+        startNewSessionGeneration()
+        setState((prev) => (prev.status === 'authenticated' ? SIGNED_OUT_IN_OTHER_TAB : prev))
+      } else if (type === 'login') {
+        // 他タブで（別のユーザーかもしれない）ログインがあった。新しいセッションのユーザーを問い合わせる
+        startNewSessionGeneration()
+        const generation = getSessionGeneration()
+        fetchCurrentUser()
+          .then((user) => {
+            // 問い合わせ中にさらにセッションが入れ替わっていたら、古い応答は使わない
+            if (generation === getSessionGeneration()) {
+              setState(applyServerUser(user))
+            }
+          })
+          // 判定できなければ状態は変えない（次のタブ復帰時や API 呼び出しで改めて分かる）
+          .catch(() => {})
+      }
+    }
+
+    return () => {
+      channel.close()
+      channelRef.current = null
+    }
+  }, [])
+
+  // ログイン中は、タブが再表示されたときにセッションが生きているか・同じユーザーかを確認する
   useEffect(() => {
     if (state.status !== 'authenticated') {
       return
@@ -113,8 +178,8 @@ function AuthProvider({ children }) {
       }
       fetchCurrentUser()
         .then((user) => {
-          if (!ignore && !user) {
-            setState(expireIfAuthenticated)
+          if (!ignore) {
+            setState(applyServerUser(user))
           }
         })
         // 通信エラー等ではセッション切れと断定できないので、状態は変えない
@@ -131,6 +196,7 @@ function AuthProvider({ children }) {
   const login = async (credentials) => {
     const user = await loginRequest(credentials)
     setState(authenticated(user))
+    channelRef.current?.postMessage({ type: 'login' })
     return user
   }
 
@@ -138,9 +204,12 @@ function AuthProvider({ children }) {
     // 失敗したらサーバー側のセッションが残っているので、状態は変えずにエラーを投げる
     await logoutRequest()
     setState(UNAUTHENTICATED)
+    channelRef.current?.postMessage({ type: 'logout' })
   }
 
-  return <AuthContext value={{ ...state, login, logout, retry }}>{children}</AuthContext>
+  // expired は signOutReason から導く（既存の利用箇所のため）
+  const value = { ...state, expired: state.signOutReason === 'expired', login, logout, retry }
+  return <AuthContext value={value}>{children}</AuthContext>
 }
 
 export default AuthProvider

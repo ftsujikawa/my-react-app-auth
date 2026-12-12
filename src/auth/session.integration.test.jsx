@@ -2,7 +2,7 @@
 // 他のテストは API 関数を vi.mock で差し替えるため、apiFetch の 401 通知の経路を通らない。
 // ここでは fetch だけを差し替え、その経路を含めて確認する。
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useAuth } from './AuthContext.js'
 import AuthProvider from './AuthProvider.jsx'
 
@@ -38,6 +38,9 @@ function Probe() {
     <div>
       <p>
         状態: {auth.status} / 期限切れ: {String(auth.expired)}
+      </p>
+      <p>
+        理由: {auth.signOutReason ?? 'なし'} / ユーザー: {auth.user?.email ?? 'なし'}
       </p>
       <button type="button" onClick={() => auth.login(CREDENTIALS)}>
         login
@@ -148,5 +151,63 @@ describe('AuthProvider + 本物の API クライアント', () => {
     })
 
     expect(stateText()).toBe('状態: authenticated / 期限切れ: false')
+  })
+})
+
+describe('2 つのタブ（同じブラウザ）', () => {
+  // AuthProvider を 2 つ描画し、それぞれを別のタブに見立てる（BroadcastChannel で連携する）
+  function renderTwoTabs() {
+    const tabA = render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    )
+    const tabB = render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    )
+    return { a: within(tabA.container), b: within(tabB.container) }
+  }
+  const textOf = (tab, pattern) => tab.getByText(pattern).textContent
+
+  it('タブ A でログアウトすると、タブ B は「別のタブでログアウト」として未ログインになる', async () => {
+    stubFetch({
+      '/api/auth/me': [json(200, { user: USER }), json(200, { user: USER })],
+      '/api/auth/logout': [{ ok: true, status: 204 }],
+    })
+    const { a, b } = renderTwoTabs()
+    await flush()
+    expect(textOf(b, /^状態: /)).toBe('状態: authenticated / 期限切れ: false')
+
+    await act(async () => {
+      fireEvent.click(a.getByRole('button', { name: 'logout' }))
+    })
+
+    await waitFor(() =>
+      expect(textOf(b, /^状態: /)).toBe('状態: unauthenticated / 期限切れ: false'),
+    )
+    expect(textOf(b, /^理由: /)).toBe('理由: other_tab / ユーザー: なし')
+    // ログアウトした本人（タブ A）には理由を付けない
+    expect(textOf(a, /^理由: /)).toBe('理由: なし / ユーザー: なし')
+  })
+
+  it('タブ A で別のユーザーがログインすると、タブ B もそのユーザーに切り替わる', async () => {
+    const OTHER = { id: 2, email: 'other@example.com' }
+    stubFetch({
+      // 起動時の /me（A, B）→ ログイン後に B が呼び直す /me
+      '/api/auth/me': [json(200, { user: USER }), json(200, { user: USER }), json(200, { user: OTHER })],
+      '/api/auth/login': [json(200, { user: OTHER })],
+    })
+    const { a, b } = renderTwoTabs()
+    await flush()
+    expect(textOf(b, /^理由: /)).toBe(`理由: なし / ユーザー: ${USER.email}`)
+
+    await act(async () => {
+      fireEvent.click(a.getByRole('button', { name: 'login' }))
+    })
+
+    await waitFor(() => expect(textOf(b, /^理由: /)).toBe(`理由: なし / ユーザー: ${OTHER.email}`))
+    expect(textOf(b, /^状態: /)).toBe('状態: authenticated / 期限切れ: false')
   })
 })

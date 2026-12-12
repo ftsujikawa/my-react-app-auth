@@ -84,11 +84,11 @@ describe('LoginPage', () => {
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
     })
 
-    // 表示の出し分けだけを確認するため、Context の値と遷移元の state を直接渡す
-    function renderWith({ expired = false, locationState } = {}) {
+    // 表示の出し分けだけを確認するため、Context の値を直接渡す
+    function renderWith({ signOutReason = null, locationState } = {}) {
       render(
         <AuthContext
-          value={{ status: 'unauthenticated', user: null, expired, login: vi.fn(), logout: vi.fn() }}
+          value={{ status: 'unauthenticated', user: null, signOutReason, login: vi.fn(), logout: vi.fn() }}
         >
           <MemoryRouter initialEntries={[{ pathname: '/login', state: locationState }]}>
             <LoginPage />
@@ -97,20 +97,19 @@ describe('LoginPage', () => {
       )
     }
 
-    it('セッション切れで来た場合は案内を表示する', () => {
-      renderWith({ expired: true })
+    it.each([
+      ['expired', 'セッションの有効期限が切れました。もう一度ログインしてください'],
+      ['other_tab', '別のタブでログアウトしました。続けるにはもう一度ログインしてください'],
+    ])('未ログインになった理由が %s なら案内を表示する', (signOutReason, message) => {
+      renderWith({ signOutReason })
 
-      expect(screen.getByRole('status')).toHaveTextContent(
-        'セッションの有効期限が切れました。もう一度ログインしてください',
-      )
+      expect(screen.getByRole('status')).toHaveTextContent(message)
     })
 
-    it('パスワード再設定から来た場合は変更完了の案内を表示する', () => {
+    it('履歴の state に passwordReset があっても、変更完了の案内は出さない（再設定画面で案内する）', () => {
       renderWith({ locationState: { passwordReset: true } })
 
-      expect(screen.getByRole('status')).toHaveTextContent(
-        'パスワードを変更しました。新しいパスワードでログインしてください',
-      )
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
     })
   })
 
