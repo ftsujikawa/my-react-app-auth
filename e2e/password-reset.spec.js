@@ -22,6 +22,9 @@ test('申請 → メールのリンク → 新しいパスワード設定 → �
   await page.goto('/login')
   await page.getByRole('link', { name: 'パスワードをお忘れですか？' }).click()
   await expect(page).toHaveURL(/\/forgot-password$/)
+  // URL は先に変わり、画面の切り替えは遅れて起きる（React Router は startTransition で描画する）。
+  // 待たずに入力すると、まだ残っているログイン画面の「メールアドレス」欄に入力してしまう（CI で発生）
+  await expect(page.getByRole('heading', { name: 'パスワードの再設定' })).toBeVisible()
 
   await page.getByLabel('メールアドレス').fill(USER.email)
   await page.getByRole('button', { name: '再設定リンクを送信' }).click()

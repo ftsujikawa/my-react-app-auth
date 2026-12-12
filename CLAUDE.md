@@ -239,6 +239,7 @@ public/               # そのまま配信される静的ファイル
 - **E2E（Playwright）**
   - 各テストの `beforeEach` で `resetMock(request)` を呼び、モックを初期状態にする。モックの状態を共有するので `workers: 1` で順に実行する。
   - 失敗したテストの再実行（retries）は 0。不安定さを隠さない。
+  - **画面を移動したら、`toHaveURL` だけでなく移動先の見出し等が表示されるまで待ってから操作する**。React Router は URL を先に変え、描画は `startTransition` で遅れて行うため、その間に `getByLabel` が前の画面の同じ名前の入力欄（例：ログイン画面と申請画面の「メールアドレス」）を掴むことがある（手元では通り、CI でだけ落ちた）。
   - 見た目は画像比較ではなく、`getComputedStyle` の値（例：入力エラーの枠が `--color-error` か）で確かめる。画像比較は OS（Windows / CI の Linux）で文字の描画が違い一致しないため。
   - 2 つのタブは `context.newPage()` で作る（同じ context なら Cookie と BroadcastChannel を共有する）。
   - Playwright の fixture 拡張（`test.extend` の `use`）は使わない。React の `use` フックと名前が同じで react-hooks の lint に引っかかる。
