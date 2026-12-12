@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { AuthError } from '../api/client.js'
 import { confirmPasswordReset } from '../api/passwordReset.js'
 import ResetPasswordPage from './ResetPasswordPage.jsx'
@@ -15,21 +15,42 @@ const TOKEN = 'reset-token-123'
 const NEW_PASSWORD = 'newpassword'
 const INVALID_LINK_MESSAGE =
   'リンクが無効か、有効期限が切れています。もう一度再設定を申請してください。'
+const MISSING_TOKEN_MESSAGE =
+  'このページはメールのリンクから開いてください。リンクを開き直すか、再設定を申請し直してください。'
 
 function LoginStub() {
   const { state } = useLocation()
   return <p>ログイン画面（passwordReset: {String(state?.passwordReset)}）</p>
 }
 
-function setup(path = `/reset-password?token=${TOKEN}`) {
+function CurrentLocation() {
+  const { pathname, search } = useLocation()
+  return <p>現在の URL: {pathname + search}</p>
+}
+
+function BackButton() {
+  const navigate = useNavigate()
+  return (
+    <button type="button" onClick={() => navigate(-1)}>
+      戻る
+    </button>
+  )
+}
+
+/** entries: 履歴（最後が現在のページ）。文字列なら 1 件だけ */
+function setup(entries = `/reset-password?token=${TOKEN}`) {
   const user = userEvent.setup()
+  const initialEntries = Array.isArray(entries) ? entries : [entries]
   render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={initialEntries} initialIndex={initialEntries.length - 1}>
       <Routes>
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/login" element={<LoginStub />} />
         <Route path="/forgot-password" element={<p>再設定申請画面</p>} />
+        <Route path="/previous" element={<p>前のページ</p>} />
       </Routes>
+      <CurrentLocation />
+      <BackButton />
     </MemoryRouter>,
   )
   return { user }
@@ -70,17 +91,52 @@ describe('ResetPasswordPage', () => {
     })
 
     it.each(['/reset-password', '/reset-password?token='])(
-      'トークンが無い URL（%s）では無効なリンクの案内を出す',
+      'トークンが無い URL（%s）では、メールのリンクから開くよう案内する',
       async (path) => {
         const { user } = setup(path)
 
-        expect(screen.getByRole('alert')).toHaveTextContent(INVALID_LINK_MESSAGE)
+        expect(screen.getByRole('alert')).toHaveTextContent(MISSING_TOKEN_MESSAGE)
         expect(screen.queryByLabelText('新しいパスワード')).not.toBeInTheDocument()
 
         await user.click(screen.getByRole('link', { name: '再設定を申請し直す' }))
         expect(screen.getByText('再設定申請画面')).toBeInTheDocument()
       },
     )
+  })
+
+  describe('トークンを URL に残さない', () => {
+    it('開くと URL からトークンが消え、フォームはそのまま使える', () => {
+      setup()
+
+      expect(screen.getByText('現在の URL: /reset-password')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: '新しいパスワードの設定' })).toBeInTheDocument()
+    })
+
+    it('トークン以外のクエリは残す', () => {
+      setup(`/reset-password?token=${TOKEN}&lang=ja`)
+
+      expect(screen.getByText('現在の URL: /reset-password?lang=ja')).toBeInTheDocument()
+    })
+
+    it('履歴も置き換えるので、「戻る」でトークン付きの URL に戻らない', async () => {
+      const { user } = setup(['/previous', `/reset-password?token=${TOKEN}`])
+
+      await user.click(screen.getByRole('button', { name: '戻る' }))
+
+      expect(screen.getByText('前のページ')).toBeInTheDocument()
+      expect(screen.getByText('現在の URL: /previous')).toBeInTheDocument()
+    })
+
+    it('URL から消した後も、送信には元のトークンを使う', async () => {
+      confirmPasswordReset.mockResolvedValue(undefined)
+      const { user } = setup()
+      expect(screen.getByText('現在の URL: /reset-password')).toBeInTheDocument()
+
+      await fill(user, NEW_PASSWORD)
+      await user.click(getSubmit())
+
+      expect(confirmPasswordReset).toHaveBeenCalledWith({ token: TOKEN, password: NEW_PASSWORD })
+    })
   })
 
   describe('バリデーション', () => {

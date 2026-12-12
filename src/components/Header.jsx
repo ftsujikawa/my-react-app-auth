@@ -14,7 +14,8 @@ function Header() {
     setLogoutError('')
     try {
       await logout()
-      navigate('/login')
+      // もう入れないページを履歴に残さないよう置き換える（「戻る」でログイン必須ページへ戻らない）
+      navigate('/login', { replace: true })
     } catch {
       setLogoutError('ログアウトに失敗しました。もう一度お試しください')
     } finally {

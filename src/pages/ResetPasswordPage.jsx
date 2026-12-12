@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { AuthError } from '../api/client.js'
 import { confirmPasswordReset } from '../api/passwordReset.js'
@@ -29,13 +29,21 @@ function validate({ password, confirmation }) {
   return errors
 }
 
-function InvalidLink() {
+const INVALID_LINK_MESSAGES = {
+  // URL にトークンが無い（直接開いた、またはトークンを消した後にリロードした）
+  missing:
+    'このページはメールのリンクから開いてください。リンクを開き直すか、再設定を申請し直してください。',
+  // サーバーがトークンを受け付けなかった（無効・期限切れ・使用済み）
+  invalid: 'リンクが無効か、有効期限が切れています。もう一度再設定を申請してください。',
+}
+
+function InvalidLink({ reason }) {
   return (
     <main className="auth-form">
       <div className="auth-form__card">
         <h1 className="auth-form__title auth-form__title--compact">パスワードの再設定</h1>
         <p className="auth-form__server-error" role="alert">
-          リンクが無効か、有効期限が切れています。もう一度再設定を申請してください。
+          {INVALID_LINK_MESSAGES[reason]}
         </p>
         <p className="auth-form__footer">
           <Link to="/forgot-password" className="auth-form__link">
@@ -50,11 +58,12 @@ function InvalidLink() {
 /**
  * メールのリンク（/reset-password?token=...）から開く、新しいパスワードの設定画面。
  * 成功したら /login へ移動し、LoginPage に変更完了の案内を出させる。
+ * トークンは最初の描画で state に移し、アドレスバーと履歴に残らないよう URL から消す。
  */
 function ResetPasswordPage() {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
-  const token = searchParams.get('token') ?? ''
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [token] = useState(() => searchParams.get('token') ?? '')
 
   const [values, setValues] = useState({ password: '', confirmation: '' })
   const [errors, setErrors] = useState({})
@@ -62,8 +71,25 @@ function ResetPasswordPage() {
   const [submitting, setSubmitting] = useState(false)
   const [tokenInvalid, setTokenInvalid] = useState(false)
 
-  if (!token || tokenInvalid) {
-    return <InvalidLink />
+  // URL からトークンを消す。replace なので、トークン付きの URL は履歴にも残らない
+  useEffect(() => {
+    if (searchParams.has('token')) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.delete('token')
+          return next
+        },
+        { replace: true },
+      )
+    }
+  }, [searchParams, setSearchParams])
+
+  if (!token) {
+    return <InvalidLink reason="missing" />
+  }
+  if (tokenInvalid) {
+    return <InvalidLink reason="invalid" />
   }
 
   const handleChange = (event) => {

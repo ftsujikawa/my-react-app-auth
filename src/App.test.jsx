@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { AuthError, fetchCurrentUser, login, logout } from './api/auth.js'
 import { confirmPasswordReset, requestPasswordReset } from './api/passwordReset.js'
 import AuthProvider from './auth/AuthProvider.jsx'
@@ -25,7 +25,18 @@ function CurrentLocation() {
   return <p>現在の URL: {pathname + search}</p>
 }
 
+// ブラウザの「戻る」の代わり
+function BackButton() {
+  const navigate = useNavigate()
+  return (
+    <button type="button" onClick={() => navigate(-1)}>
+      ブラウザの戻る
+    </button>
+  )
+}
+
 /**
+ * path: 開くパス。配列なら履歴として扱い、最後の要素を現在のページにする
  * currentUser: null なら未ログイン、オブジェクトならログイン中として起動する
  * meError: 指定すると最初の /me がそのエラーで失敗する（再試行以降は currentUser を返す）
  */
@@ -35,11 +46,13 @@ function renderAt(path, { currentUser = null, meError } = {}) {
     fetchCurrentUser.mockRejectedValueOnce(meError)
   }
   const user = userEvent.setup()
+  const entries = Array.isArray(path) ? path : [path]
   render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
       <AuthProvider>
         <App />
         <CurrentLocation />
+        <BackButton />
       </AuthProvider>
     </MemoryRouter>,
   )
@@ -160,6 +173,19 @@ describe('App', () => {
       expect(getNav().getByRole('link', { name: 'ログイン' })).toBeInTheDocument()
       expect(getNav().queryByRole('button', { name: 'ログアウト' })).not.toBeInTheDocument()
     })
+
+    it('ログアウト後に「戻る」と、ログイン必須ページではなくその前のページに戻る（履歴を置き換える）', async () => {
+      logout.mockResolvedValue(undefined)
+      const { user } = renderAt(['/no-such-page', '/window-size'], { currentUser: USER })
+      await screen.findByText(WINDOW_SIZE_TEXT)
+      await user.click(getNav().getByRole('button', { name: 'ログアウト' }))
+      await screen.findByRole('heading', LOGIN_HEADING)
+
+      await user.click(screen.getByRole('button', { name: 'ブラウザの戻る' }))
+
+      expect(screen.getByText('現在の URL: /no-such-page')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'ページが見つかりません' })).toBeInTheDocument()
+    })
   })
 
   describe('セッション切れ', () => {
@@ -241,7 +267,8 @@ describe('App', () => {
       await getNav().findByRole('button', { name: 'ログアウト' })
 
       expect(screen.getByRole('heading', { name: '新しいパスワードの設定' })).toBeInTheDocument()
-      expect(screen.getByText('現在の URL: /reset-password?token=abc')).toBeInTheDocument()
+      // トークンは表示時に URL から消える
+      expect(screen.getByText('現在の URL: /reset-password')).toBeInTheDocument()
     })
   })
 

@@ -68,7 +68,7 @@ src/
     LoginPage.test.jsx
     ForgotPasswordPage.jsx   # パスワード再設定の申請（メールアドレス入力 → 送信完了の案内）
     ForgotPasswordPage.test.jsx
-    ResetPasswordPage.jsx    # 新しいパスワードの設定（?token=...。成功で /login へ）
+    ResetPasswordPage.jsx    # 新しいパスワードの設定（?token=... を state に移して URL から消す。成功で /login へ）
     ResetPasswordPage.test.jsx
     WindowSizePage.jsx       # ウィンドウサイズ表示
     WindowSizePage.test.jsx
@@ -126,6 +126,7 @@ public/               # そのまま配信される静的ファイル
 - `/me` の応答より先に `login()` / `logout()` が完了した場合は、そちらの結果を優先する（`loading` のときだけ `/me` の結果を反映）。
 - **ログイン状態を変える API は、`src/api/` を直接呼ばず `useAuth()` の `login()` / `logout()` を使う**（Context の状態が更新されないため）。
 - `logout()` が失敗したらサーバー側のセッションが残っているので、状態は `authenticated` のままにしてエラーを投げる。
+- ヘッダーのログアウトは成功後に `navigate('/login', { replace: true })` する。履歴を置き換え、「戻る」でもう入れないログイン必須ページへ戻らないようにするため（`RequireAuth` のリダイレクトと重なっても履歴が増えない）。
 
 ### セッション切れの検知
 
@@ -146,7 +147,7 @@ public/               # そのまま配信される静的ファイル
 | `/window-size`（`RequireAuth`） | `/login` へリダイレクト（`state.from` に元の URL） | `WindowSizePage` | 読み込み中… | エラー＋再試行 |
 | `*` | `NotFoundPage` | `NotFoundPage` | `NotFoundPage` | `NotFoundPage` |
 
-- `/reset-password` はメールのリンクから開くので、ログイン中でも表示する。成功したら `navigate('/login', { replace: true, state: { passwordReset: true } })` し、`LoginPage` が `location.state.passwordReset` を見て変更完了の案内を出す。
+- `/reset-password` はメールのリンクから開くので、ログイン中でも表示する。**トークンは最初の描画で state に移し、`setSearchParams(…, { replace: true })` で URL から消す**（アドレスバー・履歴に残さないため。他のクエリは残す）。そのためリロード後はトークンが無く、「メールのリンクから開いてください」と出る（トークン未使用なのでリンクを開き直せば続けられる）。サーバーが `invalid_token` を返したときは「無効か期限切れ」と別の文言にする。トークンを `sessionStorage` 等に保存しないのは、スクリプトから読める場所に置かないため。成功したら `navigate('/login', { replace: true, state: { passwordReset: true } })` し、`LoginPage` が `location.state.passwordReset` を見て変更完了の案内を出す。
 
 - 上記はすべてレイアウトルート（`<Route element={<Layout />}>`）の子で、どのページにもヘッダーが出る。
 - ログイン必須の画面は `<Route element={<RequireAuth />}>` の子に、未ログイン専用の画面は `<Route element={<GuestOnly />}>` の子に置く。
