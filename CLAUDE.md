@@ -273,8 +273,10 @@ public/               # そのまま配信される静的ファイル
 - `check-conventions.mjs`（Edit / Write の後）：`index.css` 以外の CSS の 16 進の色（白 `#fff` / `#ffffff` は例外）と `prefers-color-scheme`、`src/` のコード（テスト・`src/test/`・`paths.js` を除く）のパスの直書き（`'/login'` など）を検出する。`PATHS` にパスを足したら、スクリプトの `PATH_LITERAL` にも足す
   - コメントの中は見ない。CSS は `/* */` を取り除き（文字列の中の `/*` は除く）、JS は espree（ESLint の字句解析器。直接の依存ではなく eslint と一緒に入る）で字句に分け、文字列・テンプレートリテラル・JSX の属性値だけを見る。正規表現・タグの間の文字も対象外。閉じていない文字列など字句に分けられないファイルはパスを調べない（ESLint のフックが構文エラーを返す）
 - `lint-edited-file.mjs`（Edit / Write の後）：編集した `.js` / `.jsx` / `.mjs` に ESLint をかける。全体の `npm run lint` の代わりではない
-- `guard-git.mjs`（Bash / PowerShell の前）：`git push` の強制（`--force` / `-f` / `--force-with-lease` / `+refspec`）、`git add -f`、`.env*` と `.claude/settings.local.json` の `git add` を止める（公開リポジトリのため）。`git.exe` や `& git …` も対象。どうしても必要なときはユーザーが手で実行する
-  - コマンドはシェルと同じように読む：引用符の中、heredoc（`<<EOF` / `<<'EOF'` / `<<-EOF`）と PowerShell の here-string（`@' … '@`）の本文、`#` 以降のコメントはコマンドとして扱わず、区切り（`;` `|` `&` `&&` `||` 改行 `( )`）ごとに**最初の語が git のとき**だけ調べる（`VAR=1` / `env` / `sudo` などの前置きは飛ばす）。コミットメッセージの中で触れただけの操作は止めない。`sh -c "…"` / `pwsh -Command "…"` の中身は見ない
+- `guard-git.mjs`（Bash / PowerShell の前）：`git push` の強制（`--force` / `-f` / `--force-with-lease` / `+refspec`）、リモートのブランチを消す・書き換える push（`--delete` / `-d` / `:branch` / `--mirror` / `--prune`。`main` 以外のブランチも対象）、`git add -f`、`.env*` と `.claude/settings.local.json` の `git add` を止める（公開リポジトリのため）。`git.exe` や `& git …` も対象。どうしても必要なときはユーザーが手で実行する
+  - コマンドはシェルと同じように読む：引用符の中、heredoc（`<<EOF` / `<<'EOF'` / `<<-EOF`）と PowerShell の here-string（`@' … '@`）の本文、`#` 以降のコメントはコマンドとして扱わず、区切り（`;` `|` `&` `&&` `||` 改行 `( )`）ごとに**最初の語が git のとき**だけ調べる（`VAR=1` / `env` / `sudo` などの前置きは飛ばす）。コミットメッセージの中で触れただけの操作は止めない
+  - 包んだコマンドは中身を取り出して同じように調べる：`sh` / `bash` / `zsh` / `dash` の `-c`（`-lc` なども）、`pwsh` / `powershell` の `-Command`（省略形も）と `-EncodedCommand`（Base64 を戻す）、`cmd /c`、`eval` / `Invoke-Expression` / `iex`。入れ子は 5 段までたどり、それより深いものは中身にかかわらず止める
+  - **見ていないもの**（ガードの限界）：git の別名（`git config alias.x 'push -f'` の後の `git x`）、`xargs` / `find -exec`、スクリプトの中身（`sh script.sh`）、`gh` コマンド（`gh repo delete` など）。これらで危険な操作をしないこと
   - `onFailure: "block"` を付けているので、スクリプトが失敗する（起動できない・壊れた入力）と Bash / PowerShell のコマンドがすべて止まる。素通りさせないためだが、止まったら Edit ツールで直す（Bash は使えない）
   - `.env*` は `.gitignore` にも入れてある（`.env.example` だけはコミットできる）。`git add -A` / `git add .` はフックでは止めないので、`.gitignore` が最後の守り
   - 設定ファイルを書き換えた直後の同じ応答内のコマンドには、新しい設定がまだ効いていないことがある。フックの動作確認は応答を分けて行う

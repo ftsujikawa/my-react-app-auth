@@ -145,14 +145,92 @@ describe('guard-git.mjs', () => {
     })
   })
 
+  describe('リモートのブランチを消す・書き換える push', () => {
+    it.each([
+      'git push origin --delete main',
+      'git push origin --delete feature/x',
+      'git push origin -d feature/x',
+      'git push -ud origin x',
+      'git push origin :main',
+      'git push origin :refs/heads/x',
+    ])('%s を止める（削除）', (command) => {
+      expect(decide(command).reason).toBe(
+        'リモートのブランチを消す push は禁止です（公開リポジトリのため）。必要ならユーザーに手で実行してもらってください。',
+      )
+    })
+
+    it.each(['git push --mirror origin', 'git push --prune origin'])('%s を止める', (command) => {
+      expect(decide(command).reason).toBe(
+        'git push --mirror / --prune は禁止です（リモートのブランチを消したり書き換えたりするため）。必要ならユーザーに手で実行してもらってください。',
+      )
+    })
+
+    it.each([
+      'git push origin main:main',
+      'git push origin HEAD',
+      'git push origin :',
+      'git push --dry-run origin main',
+      'git push -n origin main',
+    ])('%s は通す', (command) => {
+      expect(decide(command).decision).toBe('allow')
+    })
+  })
+
+  describe('包んだコマンドの中身も調べる', () => {
+    const encoded = (text) => Buffer.from(text, 'utf16le').toString('base64')
+
+    it.each([
+      ['sh -c', 'sh -c "git push -f"'],
+      ['bash -lc', "bash -lc 'cd x && git push --force'"],
+      ['/bin/bash -c', "/bin/bash -c 'git add .env'"],
+      ['zsh -ec', "zsh -ec 'git push origin --delete main'"],
+      ['入れ子（bash の中の sh）', `bash -c "sh -c 'git push -f'"`],
+      ['pwsh -Command', 'pwsh -Command "git push --force"'],
+      ['pwsh -NoProfile -c', 'pwsh -NoProfile -c "git push -f"'],
+      ['powershell.exe -command（引用符なし）', 'powershell.exe -command git push -f'],
+      ['pwsh -ExecutionPolicy Bypass -Command', "pwsh -ExecutionPolicy Bypass -Command 'git push -f'"],
+      ['pwsh -EncodedCommand', `pwsh -EncodedCommand ${encoded('git push --force')}`],
+      ['powershell -enc', `powershell -enc ${encoded('git add -f .env')}`],
+      ['cmd /c', 'cmd /c git push -f'],
+      ['cmd.exe /C', 'cmd.exe /C "git push --force"'],
+      ['eval', 'eval "git push -f"'],
+      ['Invoke-Expression', "Invoke-Expression 'git push -f'"],
+      ['iex', "iex 'git push -f'"],
+      ['env の後の sh -c', 'env X=1 sh -c "git push -f"'],
+    ])('%s', (_, command) => {
+      expect(decide(command).decision).toBe('deny')
+    })
+
+    it.each([
+      ['sh -c（git 以外）', 'sh -c "npm test"'],
+      ['bash -c（止めない git）', 'bash -c "git status && git log -1"'],
+      ['スクリプトの実行（-c なし）', 'sh script.sh'],
+      // script.sh の後ろの -c はスクリプトへの引数。中身として読むと止めてしまう
+      ['-c の前でオプションが終わる', 'bash script.sh -c "git push -f"'],
+      ['中で触れただけ', `bash -c "echo 'git push -f'"`],
+      ['pwsh -File', 'pwsh -File build.ps1'],
+      ['pwsh -EncodedCommand（止めない中身）', `pwsh -EncodedCommand ${encoded('git status')}`],
+      ['cmd /c（git 以外）', 'cmd /c dir'],
+      ['eval（止めない中身）', 'eval "npm run lint"'],
+    ])('%s は通す', (_, command) => {
+      expect(decide(command).decision).toBe('allow')
+    })
+
+    it('5 段までの入れ子は中身で判断する', () => {
+      expect(decide('eval eval eval eval eval echo ok').decision).toBe('allow')
+    })
+
+    it('6 段以上の入れ子は、中身にかかわらず止める', () => {
+      expect(decide('eval eval eval eval eval eval echo ok').reason).toBe(
+        'コマンドの入れ子が深すぎて中身を確かめられないので止めました（5 段まで）。入れ子を減らすか、ユーザーに手で実行してもらってください。',
+      )
+    })
+  })
+
   // 既知の問題（フックのセルフレビュー）。直したら it.fails を it に変える
   describe('既知の問題', () => {
     it.fails('#6 見本の .env.example は add できる', () => {
       expect(decide('git add .env.example').decision).toBe('allow')
-    })
-
-    it.fails('#10 リモートの main の削除を止める', () => {
-      expect(decide('git push origin --delete main').decision).toBe('deny')
     })
   })
 })

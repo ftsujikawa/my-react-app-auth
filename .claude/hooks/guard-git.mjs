@@ -1,5 +1,6 @@
 // PreToolUse（Bash / PowerShell）: 公開リポジトリで取り返しのつかない git 操作を止める。
 // - git push の強制（--force / -f / --force-with-lease / +refspec）
+// - リモートのブランチを消す・書き換える push（--delete / -d / :branch / --mirror / --prune）
 // - 秘密情報になりうるファイルの git add（.env*、.claude/settings.local.json）と、git add -f
 // 止めたいときは permissionDecision: "deny" を返す（理由は Claude に伝わる）。
 // このスクリプトが失敗したとき（起動できない・入力が壊れている等）は、settings.json の
@@ -7,7 +8,8 @@
 //
 // コマンドはシェルと同じように読む（splitCommands）。引用符の中・heredoc / here-string の本文・
 // # 以降のコメントはコマンドとして扱わないので、コミットメッセージの中で触れただけの操作は止めない。
-// sh -c "…" / pwsh -Command "…" の中身までは見ない。
+// sh -c "…" / pwsh -Command "…" / cmd /c / eval などで包んだコマンドは、中身を取り出して同じように調べる
+// （innerCommand）。git の別名・xargs・スクリプトの中身・gh コマンドは見ない。
 import { readFileSync } from 'node:fs'
 
 const input = JSON.parse(readFileSync(0, 'utf8') || '{}')
@@ -126,8 +128,60 @@ function splitCommands(text) {
 const GIT = /^(.*[\\/])?git(\.exe)?$/i
 // 後ろのコマンドを実行するだけの前置き（環境変数の代入、env / sudo など）
 const PREFIX_COMMANDS = new Set(['env', 'command', 'exec', 'time', 'nohup', 'nice', 'sudo'])
+// 包んだコマンドをたどる深さの上限。これより深いものは中身を確かめられないので止める
+const MAX_DEPTH = 5
 
-function reasonFor(words) {
+// コマンド名（パスと .exe を除き、小文字にしたもの）
+const commandName = (word) =>
+  word
+    .replace(/^.*[\\/]/, '')
+    .replace(/\.exe$/i, '')
+    .toLowerCase()
+
+// sh -c "…" などで包んだコマンドの中身を返す。包んでいなければ null
+function innerCommand(words) {
+  const name = commandName(words[0])
+  const rest = words.slice(1)
+  if (['sh', 'bash', 'zsh', 'dash'].includes(name)) {
+    // -c / -lc / -ec など（-c を含む短いオプションの組）の次の語。オプションの前で終わったらスクリプトの実行
+    for (let j = 0; j < rest.length && rest[j].startsWith('-'); j++) {
+      if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(rest[j])) return rest[j + 1] ?? null
+    }
+    return null
+  }
+  if (name === 'pwsh' || name === 'powershell') {
+    // -Command は省略形（-c / -com …）も使える。それ以降のすべての語がコマンド。
+    // -EncodedCommand（-e / -ec / -enc …）は Base64（UTF-16LE）なので戻して読む
+    for (let j = 0; j < rest.length; j++) {
+      const option = rest[j].startsWith('-') ? rest[j].slice(1).toLowerCase() : ''
+      if (option && 'command'.startsWith(option)) return rest.slice(j + 1).join(' ')
+      if (option === 'ec' || (option && 'encodedcommand'.startsWith(option))) {
+        return Buffer.from(rest[j + 1] ?? '', 'base64').toString('utf16le')
+      }
+    }
+    return null
+  }
+  if (name === 'cmd') {
+    const j = rest.findIndex((w) => /^\/[ck]$/i.test(w))
+    return j === -1 ? null : rest.slice(j + 1).join(' ')
+  }
+  if (['eval', 'iex', 'invoke-expression'].includes(name)) return rest.join(' ')
+  return null
+}
+
+// コマンド文字列を調べ、止める理由（止めないなら null）を返す
+function check(text, depth = 0) {
+  if (depth > MAX_DEPTH) {
+    return `コマンドの入れ子が深すぎて中身を確かめられないので止めました（${MAX_DEPTH} 段まで）。入れ子を減らすか、ユーザーに手で実行してもらってください。`
+  }
+  for (const words of splitCommands(text)) {
+    const reason = reasonFor(words, depth)
+    if (reason) return reason
+  }
+  return null
+}
+
+function reasonFor(words, depth) {
   let i = 0
   while (i < words.length) {
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])) {
@@ -139,7 +193,10 @@ function reasonFor(words) {
       break
     }
   }
-  if (!GIT.test(words[i] ?? '')) return null
+  if (i >= words.length) return null
+  const inner = innerCommand(words.slice(i))
+  if (inner !== null) return check(inner, depth + 1)
+  if (!GIT.test(words[i])) return null
   // git -C dir push … のようなグローバルオプションを飛ばす
   i++
   while (i < words.length && words[i].startsWith('-')) i += words[i] === '-C' || words[i] === '-c' ? 2 : 1
@@ -152,6 +209,13 @@ function reasonFor(words) {
     }
     if (args.some((a) => a.startsWith('+'))) {
       return '+refspec による強制 push は禁止です（公開リポジトリの履歴を壊すため）。'
+    }
+    // --delete / -d / -ud など。:branch（コロンの前が空）も削除。コロンだけの ":" は一致するブランチの push なので除く
+    if (args.some((a) => a === '--delete' || /^-[a-zA-Z]*d[a-zA-Z]*$/.test(a) || /^:./.test(a))) {
+      return 'リモートのブランチを消す push は禁止です（公開リポジトリのため）。必要ならユーザーに手で実行してもらってください。'
+    }
+    if (args.some((a) => a === '--mirror' || a === '--prune')) {
+      return 'git push --mirror / --prune は禁止です（リモートのブランチを消したり書き換えたりするため）。必要ならユーザーに手で実行してもらってください。'
     }
   }
   if (sub === 'add') {
@@ -166,19 +230,16 @@ function reasonFor(words) {
   return null
 }
 
-for (const words of splitCommands(command)) {
-  const reason = reasonFor(words)
-  if (reason) {
-    process.stdout.write(
-      JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: 'PreToolUse',
-          permissionDecision: 'deny',
-          permissionDecisionReason: reason,
-        },
-      }),
-    )
-    process.exit(0)
-  }
+const reason = check(command)
+if (reason) {
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: reason,
+      },
+    }),
+  )
 }
 process.exit(0)
