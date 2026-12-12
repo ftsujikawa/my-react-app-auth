@@ -37,7 +37,7 @@ function Probe() {
   return (
     <div>
       <p>
-        状態: {auth.status} / 期限切れ: {String(auth.expired)}
+        状態: {auth.status} / 期限切れ: {String(auth.signOutReason === 'expired')}
       </p>
       <p>
         理由: {auth.signOutReason ?? 'なし'} / ユーザー: {auth.user?.email ?? 'なし'}

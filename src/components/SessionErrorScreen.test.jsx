@@ -11,10 +11,8 @@ function renderWith({ errorKind = 'network', nextRetryAt = null } = {}) {
       value={{
         status: 'error',
         user: null,
-        expired: false,
         errorKind,
         nextRetryAt,
-        autoRetries: 0,
         retry,
         login: vi.fn(),
         logout: vi.fn(),

@@ -41,9 +41,9 @@ src/
     helpers.js        # テスト用ヘルパー（deferred / dispatchAfterEffects）
     RouterProbes.jsx  # テスト用コンポーネント（CurrentLocation / BackButton）
   api/
-    client.js         # API 共通処理 apiFetch()（Cookie 付与・通信エラー変換・401 通知・セッションの世代）と AuthError
+    client.js         # API 共通処理 apiFetch()（Cookie 付与・通信エラー変換・401 通知・セッションの世代）と ApiError（API の失敗を表すエラー）
     client.test.js
-    auth.js           # 認証 API（login() / fetchCurrentUser() / logout()）。AuthError を再 export
+    auth.js           # 認証 API（login() / fetchCurrentUser() / logout()）
     auth.test.js
     passwordReset.js  # パスワード再設定 API（requestPasswordReset() / confirmPasswordReset()）
     passwordReset.test.js
@@ -106,7 +106,7 @@ public/               # そのまま配信される静的ファイル
 | `POST /api/auth/password-reset/confirm` | JSON `{ token, password }` | `204` | トークンが無効・期限切れ・使用済みなら `400 { code: 'invalid_token' }` |
 
 - 認証が必要な API は、セッションが無い・期限切れなら `401` を返す前提。
-- API 関数は失敗時に `AuthError` を投げ、`kind` が `invalid_credentials`（login の 401）/ `invalid_token`（再設定トークンの 400）/ `network`（通信失敗）/ `server`（その他）のどれかになる。画面に出す文言への変換は画面側で行う。
+- API 関数は失敗時に `ApiError`（`src/api/client.js`。import もここから）を投げ、`kind` が `invalid_credentials`（login の 401）/ `invalid_token`（再設定トークンの 400）/ `network`（通信失敗）/ `server`（その他）のどれかになる。画面に出す文言への変換は画面側で行う。
 - **パスワード再設定の申請は、アカウントの有無を画面でも明かさない**（登録の有無にかかわらず同じ「送信しました」表示）。
 - `fetchCurrentUser()` は 401 を `null`（未ログイン）として返す。`logout()` は 401 を「既にセッションが無い」として成功扱いにする。
 - `apiFetch()` は 401 を受け取ると `setUnauthorizedHandler()` で登録された関数を呼ぶ。401 がセッション切れを意味しない API（login のパスワード誤り、logout）は `notifyUnauthorized: false` を渡す。
@@ -123,11 +123,11 @@ public/               # そのまま配信される静的ファイル
 
 ## ログイン状態
 
-- [src/auth/AuthProvider.jsx](src/auth/AuthProvider.jsx) が状態を持ち、コンポーネントは `useAuth()` で `{ status, user, signOutReason, expired, errorKind, nextRetryAt, login, logout, retry }` を受け取る（`autoRetries` も入っているが内部用）。`status` は `'loading' | 'authenticated' | 'unauthenticated' | 'error'`。`signOutReason` は自分の操作以外で未ログインになった理由で、`'expired'`（セッション切れ）か `'other_tab'`（別のタブでログアウト）、それ以外は `null`（再ログイン・ログアウトで `null`）。`expired` は `signOutReason === 'expired'` から導いた互換用の値。
+- [src/auth/AuthProvider.jsx](src/auth/AuthProvider.jsx) が状態を持ち、コンポーネントは `useAuth()` で `{ status, user, signOutReason, errorKind, nextRetryAt, login, logout, retry }` を受け取る（これ以外は出さない。自動再試行の回数 `autoRetries` は内部状態）。`status` は `'loading' | 'authenticated' | 'unauthenticated' | 'error'`。`signOutReason` は自分の操作以外で未ログインになった理由で、`'expired'`（セッション切れ）か `'other_tab'`（別のタブでログアウト）、それ以外は `null`（再ログイン・ログアウトで `null`）。以前あった `expired` は `signOutReason` と重複するため廃止した。
 - 起動時に `/api/auth/me` を呼んで状態を復元する（リロードしてもログインが保たれる）。
 - **`/me` が通信エラー等で失敗したら `status: 'error'` にする**（未ログイン扱いにすると、ログイン中の人まで一時的な通信エラーでログイン画面に出てしまうため）。理由は `errorKind`（`'network' | 'server'`、想定外の例外は `server`）。`RequireAuth` / `GuestOnly` が `SessionErrorScreen` を出し、「再試行」で `retry()` を呼ぶ。`retry()` は `loading` に戻して `/me` を呼び直す（内部では試行回数の state を増やして effect を再実行）。
 - **自動再試行**：`error` 中は [src/auth/autoRetry.js](src/auth/autoRetry.js) の `AUTO_RETRY_DELAYS_MS`（2, 4, 8, 16, 30 秒）の間隔で `/me` を呼び直し、5 回失敗したら止める（`nextRetryAt: null`）。判定に成功したら回数は 0 に戻る。jitter は入れていない（1 タブからの再試行なので不要と判断）。
-  - 回数（`autoRetries`）と次の時刻（`nextRetryAt`）はログイン状態と同じ state オブジェクトに持ち、`loading` を経由して引き継ぐ（別 state にすると `/me` の effect の依存が絡み、回数リセットだけで再取得が走るため）。
+  - 回数（`autoRetries`、Context には出さない）と次の時刻（`nextRetryAt`）はログイン状態と同じ state オブジェクトに持ち、`loading` を経由して引き継ぐ（別 state にすると `/me` の effect の依存が絡み、回数リセットだけで再取得が走るため）。
   - タイマーは `status` と `nextRetryAt` に依存する effect で張り、変わったら必ず `clearTimeout` する。
 - 手動の再試行（「再試行」ボタン）とブラウザの `online` イベントは、すぐに `/me` を呼び、自動再試行の回数を数え直す（`online` のリスナーは `error` 中だけ登録）。
 - `SessionErrorScreen` は `nextRetryAt` から残り秒数を 1 秒ごとに表示する（切り上げ、0 未満にしない）。カウントダウンは `role="alert"` の外に置き、毎秒読み上げさせない。止まった後は「自動での再試行を停止しました」。

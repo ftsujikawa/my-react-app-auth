@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  AuthError,
   fetchCurrentUser,
   login as loginRequest,
   logout as logoutRequest,
 } from '../api/auth.js'
 import {
+  ApiError,
   getSessionGeneration,
   setUnauthorizedHandler,
   startNewSessionGeneration,
@@ -35,7 +35,7 @@ const failed = (error, autoRetries, now) => {
     ...BASE,
     status: 'error',
     // 判定できなかった理由。network 以外（server や想定外の例外）は server として扱う
-    errorKind: error instanceof AuthError && error.kind === 'network' ? 'network' : 'server',
+    errorKind: error instanceof ApiError && error.kind === 'network' ? 'network' : 'server',
     autoRetries,
     nextRetryAt: delay === undefined ? null : now + delay,
   }
@@ -210,8 +210,17 @@ function AuthProvider({ children }) {
     channelRef.current?.postMessage({ type: 'logout' })
   }
 
-  // expired は signOutReason から導く（既存の利用箇所のため）
-  const value = { ...state, expired: state.signOutReason === 'expired', login, logout, retry }
+  // 公開する値だけを渡す（autoRetries は自動再試行の内部状態なので出さない）
+  const value = {
+    status: state.status,
+    user: state.user,
+    signOutReason: state.signOutReason,
+    errorKind: state.errorKind,
+    nextRetryAt: state.nextRetryAt,
+    login,
+    logout,
+    retry,
+  }
   return <AuthContext value={value}>{children}</AuthContext>
 }
 

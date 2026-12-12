@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useState } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { AuthError, fetchCurrentUser, login, logout } from '../api/auth.js'
-import { apiFetch } from '../api/client.js'
+import { fetchCurrentUser, login, logout } from '../api/auth.js'
+import { ApiError, apiFetch } from '../api/client.js'
 import { useAuth } from './AuthContext.js'
 import AuthProvider from './AuthProvider.jsx'
 import { AUTH_CHANNEL_NAME } from './authChannel.js'
@@ -25,7 +25,7 @@ function Consumer() {
     <div>
       <p>状態: {auth.status}</p>
       <p>ユーザー: {auth.user?.email ?? 'なし'}</p>
-      <p>期限切れ: {String(auth.expired)}</p>
+      <p>期限切れ: {String(auth.signOutReason === 'expired')}</p>
       <p>理由: {auth.signOutReason ?? 'なし'}</p>
       <p>判定エラー: {auth.errorKind ?? 'なし'}</p>
       <p>次の自動再試行: {auth.nextRetryAt ?? 'なし'}</p>
@@ -97,8 +97,8 @@ describe('AuthProvider', () => {
     })
 
     it.each([
-      ['通信エラー', () => new AuthError('network', 'x'), 'network'],
-      ['サーバーエラー', () => new AuthError('server', 'x'), 'server'],
+      ['通信エラー', () => new ApiError('network', 'x'), 'network'],
+      ['サーバーエラー', () => new ApiError('server', 'x'), 'server'],
       ['想定外の例外', () => new Error('unexpected'), 'server'],
     ])('/me が%sなら、未ログインと区別して error になり、理由を errorKind に持つ', async (_label, makeError, kind) => {
       fetchCurrentUser.mockRejectedValue(makeError())
@@ -150,7 +150,7 @@ describe('AuthProvider', () => {
 
     it('失敗したらエラーを投げ、unauthenticated のまま', async () => {
       fetchCurrentUser.mockResolvedValue(null)
-      login.mockRejectedValue(new AuthError('invalid_credentials', 'x'))
+      login.mockRejectedValue(new ApiError('invalid_credentials', 'x'))
       const { user } = setup()
       await screen.findByText('状態: unauthenticated')
 
@@ -177,7 +177,7 @@ describe('AuthProvider', () => {
 
     it('失敗したらエラーを投げ、authenticated のまま（サーバー側のセッションが残っているため）', async () => {
       fetchCurrentUser.mockResolvedValue(USER)
-      logout.mockRejectedValue(new AuthError('server', 'x'))
+      logout.mockRejectedValue(new ApiError('server', 'x'))
       const { user } = setup()
       await screen.findByText('状態: authenticated')
 
@@ -293,7 +293,7 @@ describe('AuthProvider', () => {
 
     it('ログイン・ログアウトに失敗したら他のタブに知らせない', async () => {
       fetchCurrentUser.mockResolvedValue(USER)
-      logout.mockRejectedValue(new AuthError('server', 'x'))
+      logout.mockRejectedValue(new ApiError('server', 'x'))
       const { user } = setup()
       await screen.findByText('状態: authenticated')
 
@@ -343,7 +343,7 @@ describe('AuthProvider', () => {
 
     it('待ち時間を 2, 4, 8, 16, 30 秒と延ばしながら再試行し、5 回で止める', async () => {
       expect(AUTO_RETRY_DELAYS_MS).toEqual([2000, 4000, 8000, 16000, 30000])
-      fetchCurrentUser.mockRejectedValue(new AuthError('network', 'x'))
+      fetchCurrentUser.mockRejectedValue(new ApiError('network', 'x'))
       renderProvider()
       await settle()
 
@@ -366,8 +366,8 @@ describe('AuthProvider', () => {
 
     it('自動再試行で判定できたら止まり、次のエラーでは待ち時間が 2 秒からやり直しになる', async () => {
       fetchCurrentUser
-        .mockRejectedValueOnce(new AuthError('network', 'x'))
-        .mockRejectedValueOnce(new AuthError('network', 'x'))
+        .mockRejectedValueOnce(new ApiError('network', 'x'))
+        .mockRejectedValueOnce(new ApiError('network', 'x'))
         .mockResolvedValueOnce(null)
       renderProvider()
       await settle()
@@ -381,7 +381,7 @@ describe('AuthProvider', () => {
     })
 
     it('止まった後に「再試行」すると、回数を数え直して 2 秒後から自動再試行する', async () => {
-      fetchCurrentUser.mockRejectedValue(new AuthError('server', 'x'))
+      fetchCurrentUser.mockRejectedValue(new ApiError('server', 'x'))
       renderProvider()
       await settle()
       for (const delay of AUTO_RETRY_DELAYS_MS) {
@@ -401,7 +401,7 @@ describe('AuthProvider', () => {
     })
 
     it('待っている間に online イベントが来たらすぐ再試行し、回数を数え直す（古いタイマーは消える）', async () => {
-      fetchCurrentUser.mockRejectedValue(new AuthError('network', 'x'))
+      fetchCurrentUser.mockRejectedValue(new ApiError('network', 'x'))
       renderProvider()
       await settle()
       await advance(2000) // 1 回目の自動再試行（t=2000）も失敗 → 次は t=6000 の予定
@@ -422,7 +422,7 @@ describe('AuthProvider', () => {
     })
 
     it('待っている間にログインしたら、予定していた自動再試行は行わない', async () => {
-      fetchCurrentUser.mockRejectedValue(new AuthError('network', 'x'))
+      fetchCurrentUser.mockRejectedValue(new ApiError('network', 'x'))
       login.mockResolvedValue(USER)
       renderProvider()
       await settle()
@@ -439,7 +439,7 @@ describe('AuthProvider', () => {
     })
 
     it('アンマウントしたら、予定していた自動再試行は行わない', async () => {
-      fetchCurrentUser.mockRejectedValue(new AuthError('network', 'x'))
+      fetchCurrentUser.mockRejectedValue(new ApiError('network', 'x'))
       const { unmount } = renderProvider()
       await settle()
 
@@ -454,7 +454,7 @@ describe('AuthProvider', () => {
     it('retry() で loading になって /me を呼び直し、成功すれば authenticated になる', async () => {
       const second = deferred()
       fetchCurrentUser
-        .mockRejectedValueOnce(new AuthError('network', 'x'))
+        .mockRejectedValueOnce(new ApiError('network', 'x'))
         .mockReturnValueOnce(second.promise)
       const { user } = setup()
       await screen.findByText('状態: error')
@@ -472,7 +472,7 @@ describe('AuthProvider', () => {
     })
 
     it('再試行で未ログインと分かれば unauthenticated になる', async () => {
-      fetchCurrentUser.mockRejectedValueOnce(new AuthError('server', 'x')).mockResolvedValueOnce(null)
+      fetchCurrentUser.mockRejectedValueOnce(new ApiError('server', 'x')).mockResolvedValueOnce(null)
       const { user } = setup()
       await screen.findByText('状態: error')
 
@@ -483,8 +483,8 @@ describe('AuthProvider', () => {
 
     it('再試行もまた失敗したら、その理由で error に戻る', async () => {
       fetchCurrentUser
-        .mockRejectedValueOnce(new AuthError('network', 'x'))
-        .mockRejectedValueOnce(new AuthError('server', 'x'))
+        .mockRejectedValueOnce(new ApiError('network', 'x'))
+        .mockRejectedValueOnce(new ApiError('server', 'x'))
       const { user } = setup()
       await screen.findByText('判定エラー: network')
 
@@ -495,7 +495,7 @@ describe('AuthProvider', () => {
     })
 
     it('エラー中に online イベントが来たら自動で再試行する', async () => {
-      fetchCurrentUser.mockRejectedValueOnce(new AuthError('network', 'x')).mockResolvedValueOnce(USER)
+      fetchCurrentUser.mockRejectedValueOnce(new ApiError('network', 'x')).mockResolvedValueOnce(USER)
       setup()
       await screen.findByText('状態: error')
 
@@ -519,7 +519,7 @@ describe('AuthProvider', () => {
     })
 
     it('エラーから回復した後は online イベントで /me を呼ばない（リスナーを解除している）', async () => {
-      fetchCurrentUser.mockRejectedValueOnce(new AuthError('network', 'x')).mockResolvedValue(USER)
+      fetchCurrentUser.mockRejectedValueOnce(new ApiError('network', 'x')).mockResolvedValue(USER)
       const { user } = setup()
       await screen.findByText('状態: error')
       await user.click(screen.getByRole('button', { name: 'retry' }))
@@ -531,7 +531,7 @@ describe('AuthProvider', () => {
     })
 
     it('エラー中に 401 を受け取っても期限切れにはしない', async () => {
-      fetchCurrentUser.mockRejectedValue(new AuthError('network', 'x'))
+      fetchCurrentUser.mockRejectedValue(new ApiError('network', 'x'))
       setup()
       await screen.findByText('状態: error')
 
@@ -580,7 +580,7 @@ describe('AuthProvider', () => {
       expect(screen.getByText('期限切れ: false')).toBeInTheDocument()
     })
 
-    it('期限切れの後に再ログインすると expired は false に戻る', async () => {
+    it('期限切れの後に再ログインすると、未ログインになった理由（signOutReason）は消える', async () => {
       fetchCurrentUser.mockResolvedValue(USER)
       login.mockResolvedValue(USER)
       const { user } = setup()
@@ -591,6 +591,7 @@ describe('AuthProvider', () => {
 
       expect(await screen.findByText('状態: authenticated')).toBeInTheDocument()
       expect(screen.getByText('期限切れ: false')).toBeInTheDocument()
+      expect(screen.getByText('理由: なし')).toBeInTheDocument()
     })
   })
 
@@ -639,7 +640,7 @@ describe('AuthProvider', () => {
     it('/me が通信エラーならセッション切れと断定せず、ログイン中のまま', async () => {
       fetchCurrentUser
         .mockResolvedValueOnce(USER)
-        .mockRejectedValueOnce(new AuthError('network', 'x'))
+        .mockRejectedValueOnce(new ApiError('network', 'x'))
       setup()
       await screen.findByText('状態: authenticated')
 
@@ -714,6 +715,23 @@ describe('AuthProvider', () => {
       expect(screen.getByText('状態: authenticated')).toBeInTheDocument()
       expect(screen.getByText('期限切れ: false')).toBeInTheDocument()
     })
+  })
+
+  it('Context が公開する値は決まった一覧だけ（内部状態の autoRetries や、廃止した expired は出さない）', async () => {
+    fetchCurrentUser.mockResolvedValue(USER)
+    function KeyProbe() {
+      return <p>キー: {Object.keys(useAuth()).sort().join(',')}</p>
+    }
+    render(
+      <AuthProvider>
+        <KeyProbe />
+      </AuthProvider>,
+    )
+    await act(async () => {})
+
+    expect(screen.getByText(/^キー: /)).toHaveTextContent(
+      `キー: ${['errorKind', 'login', 'logout', 'nextRetryAt', 'retry', 'signOutReason', 'status', 'user'].sort().join(',')}`,
+    )
   })
 
   it('AuthProvider の外で useAuth() を使うとエラーになる', () => {

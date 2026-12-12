@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { AuthError, fetchCurrentUser, login } from '../api/auth.js'
+import { fetchCurrentUser, login } from '../api/auth.js'
+import { ApiError } from '../api/client.js'
 import { AuthContext } from '../auth/AuthContext.js'
 import AuthProvider from '../auth/AuthProvider.jsx'
 import GuestOnly from '../auth/GuestOnly.jsx'
@@ -233,7 +234,7 @@ describe('LoginPage', () => {
       ['network', '通信に失敗しました。ネットワーク接続を確認してください'],
       ['server', 'ログインに失敗しました。時間をおいて再度お試しください'],
     ])('失敗（%s）したらメッセージを出し、ログイン画面に留まる', async (kind, message) => {
-      login.mockRejectedValue(new AuthError(kind, 'test'))
+      login.mockRejectedValue(new ApiError(kind, 'test'))
       const { user, email, password, submit } = await setup()
 
       await fillValid(user, email, password)
@@ -244,7 +245,7 @@ describe('LoginPage', () => {
       expect(screen.queryByText('ログイン後の画面')).not.toBeInTheDocument()
     })
 
-    it('AuthError 以外の例外でも汎用メッセージを出す', async () => {
+    it('ApiError 以外の例外でも汎用メッセージを出す', async () => {
       login.mockRejectedValue(new Error('unexpected'))
       const { user, email, password, submit } = await setup()
 
@@ -257,7 +258,7 @@ describe('LoginPage', () => {
     })
 
     it('失敗メッセージは入力し直すと消え、再送信で成功できる', async () => {
-      login.mockRejectedValueOnce(new AuthError('invalid_credentials', 'test'))
+      login.mockRejectedValueOnce(new ApiError('invalid_credentials', 'test'))
       login.mockResolvedValueOnce(USER)
       const { user, email, password, submit } = await setup()
 

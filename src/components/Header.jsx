@@ -28,7 +28,7 @@ function Header() {
     <header className="header">
       <nav className="header__nav" aria-label="メインナビゲーション">
         <Link to={PATHS.root} className="header__brand">
-          my-react-app
+          my-react-app-auth
         </Link>
 
         {/* 判定中は何も出さない（ログイン/ログアウト表示のちらつき防止） */}

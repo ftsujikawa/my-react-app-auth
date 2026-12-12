@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { AuthError } from './client.js'
+import { ApiError } from './client.js'
 import { confirmPasswordReset, requestPasswordReset } from './passwordReset.js'
 
 function response(status, body) {
@@ -57,16 +57,16 @@ describe('requestPasswordReset', () => {
     await expect(requestPasswordReset('user@example.com')).resolves.toBeUndefined()
   })
 
-  it.each([400, 500])('%i なら kind=server の AuthError を投げる', async (status) => {
+  it.each([400, 500])('%i なら kind=server の ApiError を投げる', async (status) => {
     fetchMock.mockResolvedValue(response(status, {}))
 
     const error = await captureError(requestPasswordReset('user@example.com'))
 
-    expect(error).toBeInstanceOf(AuthError)
+    expect(error).toBeInstanceOf(ApiError)
     expect(error.kind).toBe('server')
   })
 
-  it('通信に失敗したら kind=network の AuthError を投げる', async () => {
+  it('通信に失敗したら kind=network の ApiError を投げる', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
 
     const error = await captureError(requestPasswordReset('user@example.com'))
@@ -95,12 +95,12 @@ describe('confirmPasswordReset', () => {
     await expect(confirmPasswordReset(params)).resolves.toBeUndefined()
   })
 
-  it('400 で code=invalid_token なら kind=invalid_token の AuthError を投げる', async () => {
+  it('400 で code=invalid_token なら kind=invalid_token の ApiError を投げる', async () => {
     fetchMock.mockResolvedValue(response(400, { code: 'invalid_token' }))
 
     const error = await captureError(confirmPasswordReset(params))
 
-    expect(error).toBeInstanceOf(AuthError)
+    expect(error).toBeInstanceOf(ApiError)
     expect(error.kind).toBe('invalid_token')
   })
 
@@ -108,16 +108,16 @@ describe('confirmPasswordReset', () => {
     ['400 で別の code', () => response(400, { code: 'invalid_password' })],
     ['400 で本文が JSON でない', () => response(400)],
     ['500', () => response(500, {})],
-  ])('%s なら kind=server の AuthError を投げる', async (_label, makeResponse) => {
+  ])('%s なら kind=server の ApiError を投げる', async (_label, makeResponse) => {
     fetchMock.mockResolvedValue(makeResponse())
 
     const error = await captureError(confirmPasswordReset(params))
 
-    expect(error).toBeInstanceOf(AuthError)
+    expect(error).toBeInstanceOf(ApiError)
     expect(error.kind).toBe('server')
   })
 
-  it('通信に失敗したら kind=network の AuthError を投げる', async () => {
+  it('通信に失敗したら kind=network の ApiError を投げる', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
 
     const error = await captureError(confirmPasswordReset(params))

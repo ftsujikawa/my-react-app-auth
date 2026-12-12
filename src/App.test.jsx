@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { AuthError, fetchCurrentUser, login, logout } from './api/auth.js'
+import { fetchCurrentUser, login, logout } from './api/auth.js'
+import { ApiError } from './api/client.js'
 import { confirmPasswordReset, requestPasswordReset } from './api/passwordReset.js'
 import AuthProvider from './auth/AuthProvider.jsx'
 import App from './App.jsx'
@@ -276,7 +277,7 @@ describe('App', () => {
   describe('ログイン状態の判定エラー', () => {
     const NETWORK_MESSAGE =
       'ログイン状態を確認できませんでした。ネットワーク接続を確認して、もう一度お試しください'
-    const networkError = () => new AuthError('network', 'x')
+    const networkError = () => new ApiError('network', 'x')
 
     it('/window-size では、ログイン画面に飛ばさずエラー画面を出し、再試行で表示できる', async () => {
       const { user } = renderAt('/window-size', { currentUser: USER, meError: networkError() })
@@ -389,7 +390,7 @@ describe('App', () => {
       async (path) => {
         renderAt(path)
 
-        expect(getNav().getByRole('link', { name: 'my-react-app' })).toBeInTheDocument()
+        expect(getNav().getByRole('link', { name: 'my-react-app-auth' })).toBeInTheDocument()
         // 状態判定の完了を待ってから終える
         expect(await getNav().findByRole('link', { name: 'ログイン' })).toBeInTheDocument()
       },

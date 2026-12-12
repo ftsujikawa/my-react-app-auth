@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 
 export const MOCK_USER = { id: 1, email: 'user@example.com' }
 // 初期パスワード。パスワード再設定で変更でき、開発サーバーを再起動すると戻る
-export const MOCK_PASSWORD = 'password123'
+export const INITIAL_MOCK_PASSWORD = 'password123'
 
 const RESET_TOKEN_TTL_MS = 30 * 60 * 1000
 const RESET_DELAY_MS = 500
@@ -215,7 +215,7 @@ export function mockApi({ sessionTtlSeconds = DEFAULT_SESSION_TTL_SECONDS, meFai
   const context = {
     sessionTtlSeconds,
     meFailuresLeft: meFailures,
-    password: MOCK_PASSWORD,
+    password: INITIAL_MOCK_PASSWORD,
     resetTokens: new Map(), // token -> 有効期限（ミリ秒）
     server: null,
   }

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { AuthError } from '../api/client.js'
+import { ApiError } from '../api/client.js'
 import { requestPasswordReset } from '../api/passwordReset.js'
 import ForgotPasswordPage from './ForgotPasswordPage.jsx'
 import { deferred } from '../test/helpers.js'
@@ -110,7 +110,7 @@ describe('ForgotPasswordPage', () => {
     ['network', '通信に失敗しました。ネットワーク接続を確認してください'],
     ['server', '送信に失敗しました。時間をおいて再度お試しください'],
   ])('失敗（%s）したらメッセージを出し、フォームに留まる', async (kind, message) => {
-    requestPasswordReset.mockRejectedValue(new AuthError(kind, 'x'))
+    requestPasswordReset.mockRejectedValue(new ApiError(kind, 'x'))
     const { user, email, submit } = setup()
 
     await user.type(email, EMAIL)

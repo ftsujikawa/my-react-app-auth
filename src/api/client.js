@@ -1,6 +1,6 @@
 // API 呼び出しの共通処理。
 // - Cookie 認証のため credentials: 'include' を付ける
-// - 通信失敗を AuthError('network') に変換する
+// - 通信失敗を ApiError('network') に変換する
 // - 401 を受け取ったら、登録されたハンドラーに通知する（セッション切れの検知に使う）。
 //   ただし、送った後にログイン・ログアウトでセッションが入れ替わっていたら通知しない
 //   （古いセッションに対する 401 で、新しいセッションを期限切れにしないため）
@@ -13,10 +13,10 @@
  *   - 'network'             … 通信自体に失敗した
  *   - 'server'              … 上記以外の失敗（4xx/5xx、不正なレスポンス）
  */
-export class AuthError extends Error {
+export class ApiError extends Error {
   constructor(kind, message, options) {
     super(message, options)
-    this.name = 'AuthError'
+    this.name = 'ApiError'
     this.kind = kind
   }
 }
@@ -60,7 +60,7 @@ export function setUnauthorizedHandler(handler) {
  *   notifyUnauthorized: false にすると 401 をセッション切れとして通知しない
  *   （ログインの 401 は「パスワード誤り」、ログアウトの 401 は「既にセッションが無い」のため）
  * @returns {Promise<Response>}
- * @throws {AuthError} 通信自体に失敗したとき（kind: 'network'）
+ * @throws {ApiError} 通信自体に失敗したとき（kind: 'network'）
  */
 export async function apiFetch(url, { notifyUnauthorized = true, ...options } = {}) {
   const generationAtRequest = sessionGeneration
@@ -68,7 +68,7 @@ export async function apiFetch(url, { notifyUnauthorized = true, ...options } = 
   try {
     response = await fetch(url, { credentials: 'include', ...options })
   } catch (error) {
-    throw new AuthError('network', 'Network request failed', { cause: error })
+    throw new ApiError('network', 'Network request failed', { cause: error })
   }
 
   if (response.status === 401 && notifyUnauthorized && generationAtRequest === sessionGeneration) {

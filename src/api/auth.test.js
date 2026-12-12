@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { AuthError, fetchCurrentUser, login, logout } from './auth.js'
-import { setUnauthorizedHandler } from './client.js'
+import { fetchCurrentUser, login, logout } from './auth.js'
+import { ApiError, setUnauthorizedHandler } from './client.js'
 
 const credentials = { email: 'user@example.com', password: 'password123', remember: true }
 const user = { id: 1, email: 'user@example.com' }
@@ -70,22 +70,22 @@ describe('login', () => {
     ['500', () => jsonResponse(500, {}), 'server'],
     ['200 だが JSON が壊れている', brokenJsonResponse, 'server'],
     ['200 だが user が無い', () => jsonResponse(200, {}), 'server'],
-  ])('%s のとき kind=%s の AuthError を投げる', async (_label, makeResponse, kind) => {
+  ])('%s のとき kind=%s の ApiError を投げる', async (_label, makeResponse, kind) => {
     fetchMock.mockResolvedValue(makeResponse())
 
     const error = await captureError(login(credentials))
 
-    expect(error).toBeInstanceOf(AuthError)
+    expect(error).toBeInstanceOf(ApiError)
     expect(error.kind).toBe(kind)
   })
 
-  it('通信に失敗したら kind=network の AuthError を投げ、元のエラーを cause に持つ', async () => {
+  it('通信に失敗したら kind=network の ApiError を投げ、元のエラーを cause に持つ', async () => {
     const cause = new TypeError('Failed to fetch')
     fetchMock.mockRejectedValue(cause)
 
     const error = await captureError(login(credentials))
 
-    expect(error).toBeInstanceOf(AuthError)
+    expect(error).toBeInstanceOf(ApiError)
     expect(error.kind).toBe('network')
     expect(error.cause).toBe(cause)
   })
@@ -118,16 +118,16 @@ describe('fetchCurrentUser', () => {
     ['500', () => jsonResponse(500, {}), 'server'],
     ['200 だが JSON が壊れている', brokenJsonResponse, 'server'],
     ['200 だが user が無い', () => jsonResponse(200, {}), 'server'],
-  ])('%s のとき kind=%s の AuthError を投げる', async (_label, makeResponse, kind) => {
+  ])('%s のとき kind=%s の ApiError を投げる', async (_label, makeResponse, kind) => {
     fetchMock.mockResolvedValue(makeResponse())
 
     const error = await captureError(fetchCurrentUser())
 
-    expect(error).toBeInstanceOf(AuthError)
+    expect(error).toBeInstanceOf(ApiError)
     expect(error.kind).toBe(kind)
   })
 
-  it('通信に失敗したら kind=network の AuthError を投げる', async () => {
+  it('通信に失敗したら kind=network の ApiError を投げる', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
 
     const error = await captureError(fetchCurrentUser())
@@ -153,16 +153,16 @@ describe('logout', () => {
     await expect(logout()).resolves.toBeUndefined()
   })
 
-  it('500 なら kind=server の AuthError を投げる', async () => {
+  it('500 なら kind=server の ApiError を投げる', async () => {
     fetchMock.mockResolvedValue(jsonResponse(500, {}))
 
     const error = await captureError(logout())
 
-    expect(error).toBeInstanceOf(AuthError)
+    expect(error).toBeInstanceOf(ApiError)
     expect(error.kind).toBe('server')
   })
 
-  it('通信に失敗したら kind=network の AuthError を投げる', async () => {
+  it('通信に失敗したら kind=network の ApiError を投げる', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
 
     const error = await captureError(logout())

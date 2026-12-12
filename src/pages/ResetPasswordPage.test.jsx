@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { AuthError } from '../api/client.js'
+import { ApiError } from '../api/client.js'
 import { confirmPasswordReset } from '../api/passwordReset.js'
 import { AuthContext } from '../auth/AuthContext.js'
 import ResetPasswordPage from './ResetPasswordPage.jsx'
@@ -227,7 +227,7 @@ describe('ResetPasswordPage', () => {
     })
 
     it('トークンが無効なら、無効なリンクの案内に切り替える', async () => {
-      confirmPasswordReset.mockRejectedValue(new AuthError('invalid_token', 'x'))
+      confirmPasswordReset.mockRejectedValue(new ApiError('invalid_token', 'x'))
       const { user } = setup()
 
       await fill(user, NEW_PASSWORD)
@@ -242,7 +242,7 @@ describe('ResetPasswordPage', () => {
       ['network', '通信に失敗しました。ネットワーク接続を確認してください'],
       ['server', 'パスワードの変更に失敗しました。時間をおいて再度お試しください'],
     ])('失敗（%s）したらメッセージを出し、フォームに留まる', async (kind, message) => {
-      confirmPasswordReset.mockRejectedValue(new AuthError(kind, 'x'))
+      confirmPasswordReset.mockRejectedValue(new ApiError(kind, 'x'))
       const { user } = setup()
 
       await fill(user, NEW_PASSWORD)

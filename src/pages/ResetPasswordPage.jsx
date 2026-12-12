@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { AuthError } from '../api/client.js'
+import { ApiError } from '../api/client.js'
 import { confirmPasswordReset } from '../api/passwordReset.js'
 import { useAuth } from '../auth/AuthContext.js'
 import { toServerErrorMessage } from '../lib/serverErrorMessage.js'
@@ -141,7 +141,7 @@ function ResetPasswordPage() {
       await confirmPasswordReset({ token, password: values.password })
       setCompleted(true)
     } catch (error) {
-      if (error instanceof AuthError && error.kind === 'invalid_token') {
+      if (error instanceof ApiError && error.kind === 'invalid_token') {
         setTokenInvalid(true)
       } else {
         setServerError(toServerErrorMessage(error, SERVER_ERROR_MESSAGES))

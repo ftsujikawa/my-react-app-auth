@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { apiFetch, AuthError, setUnauthorizedHandler, startNewSessionGeneration } from './client.js'
+import { apiFetch, ApiError, setUnauthorizedHandler, startNewSessionGeneration } from './client.js'
 
 const response = (status) => ({ ok: status >= 200 && status < 300, status })
 
@@ -45,13 +45,13 @@ describe('apiFetch', () => {
     await expect(apiFetch('/api/x')).resolves.toBe(res)
   })
 
-  it('通信に失敗したら kind=network の AuthError を投げる', async () => {
+  it('通信に失敗したら kind=network の ApiError を投げる', async () => {
     const cause = new TypeError('Failed to fetch')
     fetchMock.mockRejectedValue(cause)
 
     const error = await apiFetch('/api/x').catch((e) => e)
 
-    expect(error).toBeInstanceOf(AuthError)
+    expect(error).toBeInstanceOf(ApiError)
     expect(error.kind).toBe('network')
     expect(error.cause).toBe(cause)
   })

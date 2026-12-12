@@ -36,7 +36,7 @@ describe('Header', () => {
   it('アプリ名は / へのリンク', () => {
     const { nav } = renderAt('/login', unauthenticated)
 
-    expect(nav.getByRole('link', { name: 'my-react-app' })).toHaveAttribute('href', '/')
+    expect(nav.getByRole('link', { name: 'my-react-app-auth' })).toHaveAttribute('href', '/')
   })
 
   describe('ログイン状態による出し分け', () => {
@@ -79,7 +79,7 @@ describe('Header', () => {
       const { nav } = renderAt(path, auth)
 
       expect(nav.getByRole('link', { name })).toHaveAttribute('aria-current', 'page')
-      expect(nav.getByRole('link', { name: 'my-react-app' })).not.toHaveAttribute('aria-current')
+      expect(nav.getByRole('link', { name: 'my-react-app-auth' })).not.toHaveAttribute('aria-current')
     })
 
     it('どのナビ項目にも該当しないページでは aria-current が付かない', () => {
