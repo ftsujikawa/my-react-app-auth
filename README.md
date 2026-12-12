@@ -126,6 +126,7 @@ e2e/            Playwright の E2E・アクセシビリティ検査
 ## 開発者向け
 
 設計の詳細、コーディング規約、テストの書き方は [CLAUDE.md](CLAUDE.md) にまとめています。
+Claude Code に作業を頼むときの依頼文の例は [docs/claude-prompts.md](docs/claude-prompts.md) にあります。
 
 ## 未対応のこと
 
