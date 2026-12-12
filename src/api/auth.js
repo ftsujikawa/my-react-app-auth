@@ -1,6 +1,6 @@
 // 認証 API クライアント。
 // 認証は Cookie 方式：サーバーが HttpOnly のセッション Cookie を発行し、フロントはトークンを持たない。
-import { apiFetch, AuthError } from './client.js'
+import { apiFetch, AuthError, startNewSessionGeneration } from './client.js'
 
 // 既存の import 先（auth.js）を変えずに使えるよう再 export する
 export { AuthError }
@@ -42,7 +42,10 @@ export async function login({ email, password, remember }) {
   if (!response.ok) {
     throw new AuthError('server', `Unexpected status ${response.status}`)
   }
-  return readUser(response)
+  const user = await readUser(response)
+  // 新しいセッションになった。これより前に送ったリクエストの 401 はセッション切れとして扱わない
+  startNewSessionGeneration()
+  return user
 }
 
 /**
@@ -74,10 +77,9 @@ export async function logout() {
     notifyUnauthorized: false,
   })
 
-  if (response.status === 401) {
-    return
-  }
-  if (!response.ok) {
+  if (response.status !== 401 && !response.ok) {
     throw new AuthError('server', `Unexpected status ${response.status}`)
   }
+  // 成功・401（既にセッションが無い）のどちらでも、以降は別のセッションとして扱う
+  startNewSessionGeneration()
 }

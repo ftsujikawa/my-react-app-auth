@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { apiFetch, AuthError, setUnauthorizedHandler } from './client.js'
+import { apiFetch, AuthError, setUnauthorizedHandler, startNewSessionGeneration } from './client.js'
 
 const response = (status) => ({ ok: status >= 200 && status < 300, status })
 
@@ -115,6 +115,63 @@ describe('apiFetch', () => {
 
       expect(oldHandler).not.toHaveBeenCalled()
       expect(newHandler).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('セッションの世代', () => {
+    // 応答を保留できる fetch。resolve で 401 を返す
+    function pendingFetch() {
+      let resolve
+      fetchMock.mockReturnValueOnce(new Promise((r) => (resolve = r)))
+      return () => resolve(response(401))
+    }
+
+    it('送った後にセッションが入れ替わったら、その 401 は通知しない', async () => {
+      const handler = vi.fn()
+      unregister = setUnauthorizedHandler(handler)
+      const respond401 = pendingFetch()
+
+      const request = apiFetch('/api/x')
+      startNewSessionGeneration()
+      respond401()
+      await request
+
+      expect(handler).not.toHaveBeenCalled()
+    })
+
+    it('入れ替わった後に送ったリクエストの 401 は通知する', async () => {
+      const handler = vi.fn()
+      unregister = setUnauthorizedHandler(handler)
+      startNewSessionGeneration()
+      fetchMock.mockResolvedValue(response(401))
+
+      await apiFetch('/api/x')
+
+      expect(handler).toHaveBeenCalledTimes(1)
+    })
+
+    it('入れ替わりが無ければ、応答を待っている間の 401 も通知する', async () => {
+      const handler = vi.fn()
+      unregister = setUnauthorizedHandler(handler)
+      const respond401 = pendingFetch()
+
+      const request = apiFetch('/api/x')
+      respond401()
+      await request
+
+      expect(handler).toHaveBeenCalledTimes(1)
+    })
+
+    it('入れ替わっても、401 以外の応答はそのまま返す', async () => {
+      let resolve
+      fetchMock.mockReturnValueOnce(new Promise((r) => (resolve = r)))
+      const res = response(200)
+
+      const request = apiFetch('/api/x')
+      startNewSessionGeneration()
+      resolve(res)
+
+      await expect(request).resolves.toBe(res)
     })
   })
 })

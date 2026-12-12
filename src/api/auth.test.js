@@ -208,3 +208,57 @@ describe('セッション切れの通知（401）', () => {
     expect(handler).not.toHaveBeenCalled()
   })
 })
+
+describe('セッションの世代（ログイン・ログアウトで入れ替わる）', () => {
+  let handler
+  let unregister
+  let resolveStaleMe
+
+  beforeEach(() => {
+    handler = vi.fn()
+    unregister = setUnauthorizedHandler(handler)
+  })
+
+  afterEach(() => {
+    unregister()
+  })
+
+  // /me は応答を保留し、それ以外は与えた応答を返す fetch にする
+  function stubWith(otherResponse) {
+    fetchMock.mockImplementation((url) =>
+      url === '/api/auth/me'
+        ? new Promise((resolve) => (resolveStaleMe = () => resolve(jsonResponse(401, {}))))
+        : Promise.resolve(otherResponse),
+    )
+  }
+
+  // /me を送って保留にし、action の後で 401 を返したとき、通知されたか
+  async function staleMe401NotifiedAfter(action) {
+    const pending = fetchCurrentUser()
+    await action().catch(() => {})
+    resolveStaleMe()
+    await pending
+    return handler.mock.calls.length > 0
+  }
+
+  it.each([
+    ['ログイン成功', jsonResponse(200, { user }), () => login(credentials)],
+    ['ログアウト成功（204）', { ok: true, status: 204 }, () => logout()],
+    ['ログアウトの 401（既にセッションが無い）', jsonResponse(401, {}), () => logout()],
+  ])('%s の前に送ったリクエストの 401 は、セッション切れとして通知しない', async (_label, res, action) => {
+    stubWith(res)
+
+    expect(await staleMe401NotifiedAfter(action)).toBe(false)
+  })
+
+  it.each([
+    ['ログイン失敗（401）', jsonResponse(401, {}), () => login(credentials)],
+    ['ログイン失敗（500）', jsonResponse(500, {}), () => login(credentials)],
+    ['ログイン成功だが応答が不正', jsonResponse(200, {}), () => login(credentials)],
+    ['ログアウト失敗（500）', jsonResponse(500, {}), () => logout()],
+  ])('%s ではセッションは入れ替わらず、その前に送ったリクエストの 401 も通知する', async (_label, res, action) => {
+    stubWith(res)
+
+    expect(await staleMe401NotifiedAfter(action)).toBe(true)
+  })
+})

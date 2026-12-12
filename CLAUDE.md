@@ -36,7 +36,7 @@ src/
   index.css           # グローバルスタイル（色・フォント・ボタン等。レイアウトは持たない）
   setupTests.js       # Vitest のセットアップ（jest-dom matcher と cleanup）
   api/
-    client.js         # API 共通処理 apiFetch()（Cookie 付与・通信エラー変換・401 通知）と AuthError
+    client.js         # API 共通処理 apiFetch()（Cookie 付与・通信エラー変換・401 通知・セッションの世代）と AuthError
     client.test.js
     auth.js           # 認証 API（login() / fetchCurrentUser() / logout()）。AuthError を再 export
     auth.test.js
@@ -101,6 +101,7 @@ public/               # そのまま配信される静的ファイル
 - **パスワード再設定の申請は、アカウントの有無を画面でも明かさない**（登録の有無にかかわらず同じ「送信しました」表示）。
 - `fetchCurrentUser()` は 401 を `null`（未ログイン）として返す。`logout()` は 401 を「既にセッションが無い」として成功扱いにする。
 - `apiFetch()` は 401 を受け取ると `setUnauthorizedHandler()` で登録された関数を呼ぶ。401 がセッション切れを意味しない API（login のパスワード誤り、logout）は `notifyUnauthorized: false` を渡す。
+- **セッションの世代**：`client.js` はセッションの世代番号を持ち、`login()` の成功時と `logout()` の成功時（401 を含む）に `startNewSessionGeneration()` で進める。`apiFetch()` は送った時点の世代を覚え、401 が返った時点で世代が変わっていれば通知しない（ログアウト→再ログインの前に送った古いリクエストの 401 で、新しいセッションを期限切れにしないため）。**セッションを変える API を追加したら、成功時に `startNewSessionGeneration()` を呼ぶ。**
 
 **開発中の API の切り替え**
 - 既定：`npm run dev` で [dev/mockApi.js](dev/mockApi.js) のモックが応答する。テスト用アカウントは `user@example.com` / `password123`。login は 500ms、me は 300ms 遅延させている。
@@ -130,7 +131,7 @@ public/               # そのまま配信される静的ファイル
 
 - **API の 401**：`apiFetch()` が 401 を通知すると、ログイン中なら `unauthenticated` + `expired: true` にする。未ログイン・判定中・判定エラー中の 401 は無視する。
 - **タブ復帰時の再確認**：ログイン中に `visibilitychange` でタブが表示状態に戻ったら `/me` を呼び、`null` なら期限切れにする。通信エラーでは状態を変えない。リスナーはログイン中だけ登録する。
-- 再確認中にログアウト→再ログインした場合など、古い再確認の結果は無視する（effect のクリーンアップで `ignore` を立てる）。
+- 再確認中にログアウト→再ログインした場合など、古いリクエストの結果は無視する。守りは 2 段：401 の通知は `apiFetch()` のセッションの世代で、`/me` の戻り値（`null`）は effect のクリーンアップで立てる `ignore` で弾く。
 - 期限切れになると `RequireAuth` が `/login` へ送り（`from` 付き）、`LoginPage` が「セッションの有効期限が切れました。もう一度ログインしてください」を `role="status"` で表示する。再ログインすると元のページに戻る。
 - 定期的なポーリングはしていない（通信量とのバランス）。
 
@@ -175,6 +176,7 @@ public/               # そのまま配信される静的ファイル
 
 - テストファイルは対象と同じディレクトリに `*.test.jsx`（JSX を含まないものは `*.test.js`）で置く。
 - API クライアントのテストは `vi.stubGlobal('fetch', ...)` で fetch を差し替える。画面のテストでは `vi.mock('../api/auth.js', ...)` で API 関数ごと差し替え、通信には触れない。
+- **ただし API 関数ごと差し替えると、`apiFetch()` の 401 通知・セッションの世代の経路を通らない**（実際にこれで不具合を見逃した）。`AuthProvider` と API の連携は [src/auth/session.integration.test.jsx](src/auth/session.integration.test.jsx) で、`fetch` だけを差し替えて本物の `auth.js` → `apiFetch()` を通して確認する。認証・セッションまわりの挙動を足したら、ここにも結合テストを足す。
 - `useNavigate` などルーターを使うコンポーネントは `MemoryRouter` で包んでテストする。
 - `useAuth()` を使うコンポーネントのテスト：
   - 状態遷移も含めて確かめたいとき（画面・ルーティング）は、本物の `AuthProvider` で包み、`vi.mock` で `fetchCurrentUser` / `login` / `logout` を差し替える。起動時の判定が終わるまで画面が出ないので `findBy*` で待つ。

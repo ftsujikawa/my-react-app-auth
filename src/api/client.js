@@ -1,7 +1,9 @@
 // API 呼び出しの共通処理。
 // - Cookie 認証のため credentials: 'include' を付ける
 // - 通信失敗を AuthError('network') に変換する
-// - 401 を受け取ったら、登録されたハンドラーに通知する（セッション切れの検知に使う）
+// - 401 を受け取ったら、登録されたハンドラーに通知する（セッション切れの検知に使う）。
+//   ただし、送った後にログイン・ログアウトでセッションが入れ替わっていたら通知しない
+//   （古いセッションに対する 401 で、新しいセッションを期限切れにしないため）
 
 /**
  * API 呼び出しの失敗を表すエラー。
@@ -20,6 +22,18 @@ export class AuthError extends Error {
 }
 
 let unauthorizedHandler = null
+
+// セッションの世代。ログイン・ログアウトでセッションが入れ替わるたびに進める。
+// 大小ではなく「送った時点と同じか」だけを比べる。
+let sessionGeneration = 0
+
+/**
+ * セッションが入れ替わったことを記録する（ログイン・ログアウトの成功時に auth.js が呼ぶ）。
+ * これより前に送ったリクエストの 401 は、セッション切れとして通知されなくなる。
+ */
+export function startNewSessionGeneration() {
+  sessionGeneration += 1
+}
 
 /**
  * 401 を受け取ったときに呼ぶ関数を登録する（AuthProvider が使う）。
@@ -44,6 +58,7 @@ export function setUnauthorizedHandler(handler) {
  * @throws {AuthError} 通信自体に失敗したとき（kind: 'network'）
  */
 export async function apiFetch(url, { notifyUnauthorized = true, ...options } = {}) {
+  const generationAtRequest = sessionGeneration
   let response
   try {
     response = await fetch(url, { credentials: 'include', ...options })
@@ -51,7 +66,7 @@ export async function apiFetch(url, { notifyUnauthorized = true, ...options } = 
     throw new AuthError('network', 'Network request failed', { cause: error })
   }
 
-  if (response.status === 401 && notifyUnauthorized) {
+  if (response.status === 401 && notifyUnauthorized && generationAtRequest === sessionGeneration) {
     unauthorizedHandler?.()
   }
   return response
