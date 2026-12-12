@@ -35,7 +35,6 @@ src/
   main.jsx            # ルート描画。<BrowserRouter> → <AuthProvider> → <App />
   App.jsx             # ルート定義（<Routes>）。Router と AuthProvider は持たない
   App.test.jsx        # ルーティング・アクセス制御のテスト（MemoryRouter + AuthProvider、API はモック）
-  App.css             # 未使用（テンプレート由来）
   index.css           # グローバルスタイル。アプリ全体の色（--color-*、ダークモード含む）もここで定義
   paths.js            # アプリ内のパス（PATHS）。ルート定義・リンク・リダイレクトはここを参照する
   paths.test.js
@@ -199,7 +198,7 @@ public/               # そのまま配信される静的ファイル
 - **`useMemo` / `useCallback` / `React.memo` は原則書かない**。React Compiler が自動でメモ化する。レンダー中の副作用や props・state の直接変更はコンパイラの前提を壊すので禁止。
 - 書式：新しく書くコードはセミコロンなし・シングルクォート（`main.jsx` と `pages/` に合わせる）。`App.jsx` は旧来の書式が混在しているが、差分を小さくするため書式だけの修正はしない。Prettier は未導入。
 - CSS：コンポーネント専用の CSS ファイルを作り、BEM 風のクラス名（例 `login__toggle`）で他と衝突させない。
-- **色は [src/index.css](src/index.css) の `--color-*`（`surface` / `border` / `text-muted` / `accent` / `accent-hover` / `accent-fill` / `accent-fill-hover` / `error`）を使い、コンポーネントの CSS に 16 進の色やダークモードの `@media` を書かない**。ダークモードの値は `index.css` で一度だけ上書きしている。新しい色が必要なら `index.css` に変数を足す（例外：常に白の送信ボタンの文字色。`index.css` 冒頭のテンプレート由来の基本スタイルは一部未整理）。
+- **色は [src/index.css](src/index.css) の `--color-*`（`text` / `bg` / `button-bg` / `surface` / `border` / `text-muted` / `accent` / `accent-hover` / `accent-fill` / `accent-fill-hover` / `error`）を使い、CSS に 16 進の色やダークモードの `@media` を書かない**。ダークモードの値は `index.css` の色の変数の 1 か所でだけ上書きしている（`index.css` の基本スタイルも含め、ほかで `prefers-color-scheme` を書かない）。新しい色が必要なら `index.css` に変数を足す（例外：常に白の送信ボタンの文字色）。
 - **文字と背景のコントラスト比は 4.5 以上（WCAG AA）**。E2E の axe 検査（[e2e/a11y.spec.js](e2e/a11y.spec.js)）がライト・ダーク両方で確認する。リンク等の文字は `--color-accent`、白い文字を載せるボタンの背景は `--color-accent-fill` を使う（ダークでは文字用は明るく、背景用は暗い色が要るので分けている。以前の `#646cff` は比 3.79〜4.09 で基準を満たしていなかった）。
 - 認証系の画面（カード型のフォーム）は [src/styles/auth-form.css](src/styles/auth-form.css) の `.auth-form` / `.auth-form__*` を使う。画面固有の要素だけ画面の CSS に書く（例：`LoginPage.css` のパスワード表示切替）。見出しが長い画面は `auth-form__title--compact` を付ける。
 - **パスは [src/paths.js](src/paths.js) の `PATHS` を使い、`'/login'` などを直書きしない**（ルート定義・`<Link>`・`navigate()`・リダイレクトすべて）。

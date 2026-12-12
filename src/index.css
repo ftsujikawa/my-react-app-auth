@@ -1,28 +1,18 @@
-:root {
-  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
-  line-height: 1.5;
-  font-weight: 400;
-
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
 /*
- * アプリ全体で使う色。コンポーネントの CSS は 16 進の色を直書きせず、これを参照する。
- * ダークモードの値は下の @media で上書きする（コンポーネント側で切り替えない）。
+ * アプリ全体で使う色。CSS は 16 進の色を直書きせず、これを参照する。
+ * ダークモードの値は下の @media で上書きする（ここ以外でライト・ダークを切り替えない）。
  *
  * 文字の色は背景とのコントラスト比 4.5 以上（WCAG AA）にする。E2E の axe 検査で確認している。
+ *   --color-text / --color-bg                       … ページ全体の文字と背景
+ *   --color-button-bg                               … ボタンの既定の背景
  *   --color-accent / --color-accent-hover           … リンク等の「文字」。背景に合わせてライト・ダークで変える
  *   --color-accent-fill / --color-accent-fill-hover … 白い文字を載せる「背景」（送信ボタン）。ライト・ダーク共通
  * ダークでは、暗い背景の上の文字には明るい色、白い文字の背景には暗い色が要るので、文字用と背景用を分けている。
  */
 :root {
+  --color-text: #213547;
+  --color-bg: #ffffff;
+  --color-button-bg: #f9f9f9;
   --color-surface: #ffffff;
   --color-border: #d0d7de;
   --color-text-muted: #57606a;
@@ -35,6 +25,9 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --color-text: rgba(255, 255, 255, 0.87);
+    --color-bg: #242424;
+    --color-button-bg: #1a1a1a;
     --color-surface: #1e1e1e;
     --color-border: #3d444d;
     --color-text-muted: #9198a1;
@@ -42,6 +35,21 @@
     --color-accent-hover: #a3a8ff; /* #1e1e1e との比 7.62 */
     --color-error: #ff7b72;
   }
+}
+
+:root {
+  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+
+  color-scheme: light dark;
+  color: var(--color-text);
+  background-color: var(--color-bg);
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 a {
@@ -71,7 +79,7 @@ button {
   font-size: 1em;
   font-weight: 500;
   font-family: inherit;
-  background-color: #1a1a1a;
+  background-color: var(--color-button-bg);
   cursor: pointer;
   transition: border-color 0.25s;
 }
@@ -81,14 +89,4 @@ button:hover {
 button:focus,
 button:focus-visible {
   outline: 4px auto -webkit-focus-ring-color;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    color: #213547;
-    background-color: #ffffff;
-  }
-  button {
-    background-color: #f9f9f9;
-  }
 }
