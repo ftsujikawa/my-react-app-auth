@@ -1,5 +1,7 @@
 // PostToolUse（Edit / Write）: 編集した .js / .jsx / .mjs にだけ ESLint をかける。
-// エラーがあれば終了コード 2 で stderr に出し、Claude にその場で直させる。
+// - エラーがあれば終了コード 2 で stderr に出し、Claude にその場で直させる（同じファイルの警告も一緒に出る）
+// - 警告だけなら止めず、additionalContext で Claude に伝える。ESLint 自身・npm run lint・CI は警告では落ちず、
+//   react-hooks/exhaustive-deps のように意図して従わないこともあるため
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -19,7 +21,20 @@ const result = spawnSync(process.execPath, [eslint, '--no-warn-ignored', rel], {
   cwd: root,
   encoding: 'utf8',
 })
-if (result.status === 0) process.exit(0)
+if (result.status === 0) {
+  // 終了コード 0 で出力があるのは、警告だけのとき（ESLint は問題が無ければ何も出さない）
+  if (result.stdout.trim() !== '') {
+    process.stdout.write(
+      JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: 'PostToolUse',
+          additionalContext: `ESLint の警告があります（${rel}）。意図したものでなければ直してください:\n${result.stdout}`,
+        },
+      }),
+    )
+  }
+  process.exit(0)
+}
 
 process.stderr.write(
   `ESLint のエラーがあります（${rel}）。直してください:\n${result.stdout}${result.stderr}`,

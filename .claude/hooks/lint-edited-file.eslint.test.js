@@ -16,9 +16,19 @@ const CASES = {
   errors: ['errors.js', 'const unused = 1\n'],
   clean: ['clean.jsx', 'export default function A() {\n  return <p>a</p>\n}\n'],
   mjs: ['errors.mjs', 'const unused = 1\n'],
+  // react-hooks/exhaustive-deps は警告（useEffect の依存配列に x が無い）
   warning: [
     'warn.jsx',
     "import { useEffect } from 'react'\n" +
+      'export default function A({ x }) {\n' +
+      '  useEffect(() => { console.log(x) }, [])\n' +
+      '  return null\n' +
+      '}\n',
+  ],
+  both: [
+    'both.jsx',
+    "import { useEffect } from 'react'\n" +
+      'const unused = 1\n' +
       'export default function A({ x }) {\n' +
       '  useEffect(() => { console.log(x) }, [])\n' +
       '  return null\n' +
@@ -62,16 +72,24 @@ describe('lint-edited-file.mjs：ESLint を走らせる', () => {
     expect(stderr).toContain('no-unused-vars')
   })
 
-  // 既知の問題（フックのセルフレビュー）。直したら it.fails を it に変える。
-  // 結果は beforeAll で取ってあるので、タイムアウトで「期待どおり失敗」になることはない
-  describe('既知の問題', () => {
-    it.fails('#9 警告（react-hooks/exhaustive-deps）も返す', () => {
-      expect(results.warning.status).toBe(2)
-    })
+  it('警告だけなら止めず（終了コード 0）、additionalContext で内容を伝える', () => {
+    const { status, stdout, stderr } = results.warning
+    expect(status).toBe(0)
+    expect(stderr).toBe('')
+    const output = JSON.parse(stdout).hookSpecificOutput
+    expect(output.hookEventName).toBe('PostToolUse')
+    expect(output.additionalContext).toMatch(
+      /^ESLint の警告があります（\.hooktest-[^)]+warn\.jsx）。意図したものでなければ直してください:\n/,
+    )
+    expect(output.additionalContext).toContain('react-hooks/exhaustive-deps')
+  })
 
-    // it.fails が別の理由（ESLint が起動しなかった等）で失敗していないことを、今の動きとして確かめておく
-    it('#9 の今の動き：終了コード 0 で何も返さない', () => {
-      expect(results.warning).toEqual({ status: 0, stdout: '', stderr: '' })
-    })
+  it('エラーと警告の両方があれば終了コード 2 で、両方を返す', () => {
+    const { status, stdout, stderr } = results.both
+    expect(status).toBe(2)
+    expect(stdout).toBe('')
+    expect(stderr).toMatch(/^ESLint のエラーがあります（\.hooktest-[^)]+both\.jsx）。直してください:\n/)
+    expect(stderr).toContain('no-unused-vars')
+    expect(stderr).toContain('react-hooks/exhaustive-deps')
   })
 })
